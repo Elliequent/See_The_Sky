@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
@@ -13,7 +14,7 @@ import { MAG_LIMIT, REDDENING, apparentMag } from '../src/sky.ts';
 import { buildCatalogue } from './build-catalogue.ts';
 import { RAW_DIR, SOURCES } from './fetch-data.ts';
 import { BRIGHT_FILE, GAIA_DIR, isComplete, validateSlice } from './fetch-gaia.ts';
-import { applyMatches, gaiaToBV, gaiaToV, matchStars } from './merge-gaia.ts';
+import { applyMatches, countedAlready, gaiaToBV, gaiaToV, matchStars } from './merge-gaia.ts';
 import type { GaiaStars, SkyPosition } from './merge-gaia.ts';
 
 const OUT_DIR = join(import.meta.dirname, '../public/data');
@@ -23,6 +24,27 @@ const SUN: Vec3 = [0, 0, 0];
 
 function requireThat(ok: boolean, message: string) {
   if (!ok) throw new Error(message);
+}
+
+/** Swaps a folder in. Windows can hold on to a folder for a moment, for example during a virus scan, so it tries again. */
+async function replaceFolder(from: string, to: string) {
+  const move = async (a: string, b: string) => {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await rename(a, b);
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code ?? '';
+        if (attempt === 40 || !['EPERM', 'EBUSY', 'EACCES'].includes(code)) throw error;
+        await new Promise((r) => setTimeout(r, 500));
+      }
+    }
+  };
+  const old = `${to}-old`;
+  const tidy = { recursive: true, force: true, maxRetries: 10, retryDelay: 300 };
+  await rm(old, tidy);
+  if (existsSync(to)) await move(to, old);
+  await move(from, to);
+  await rm(old, tidy);
 }
 
 async function readGaia(): Promise<GaiaStars> {
@@ -177,6 +199,9 @@ const match = matchStars(sky, distances, gaia);
 applyMatches(named, sky, match, gaia);
 const used = new Set([...match].filter((j) => j >= 0));
 step(`${used.size.toLocaleString('en')} of ${named.count.toLocaleString('en')} named stars found in Gaia`);
+const blended = countedAlready(sky, distances, gaia, used);
+for (const j of blended) used.add(j);
+step(`${blended.size.toLocaleString('en')} close companions left out, because a named star's brightness includes them`);
 removeDust(named, dust);
 
 const staging = join(OUT_DIR, 'blocks-new');
@@ -200,6 +225,5 @@ if (!PARTIAL) {
 await writeFile(join(OUT_DIR, 'stars.bin'), new Uint8Array(encode(named)));
 await writeFile(join(OUT_DIR, 'names.bin'), gzipSync(JSON.stringify(named.names)));
 await rm(join(OUT_DIR, 'names.json'), { force: true });
-await rm(join(OUT_DIR, 'blocks'), { recursive: true, force: true });
-await rename(staging, join(OUT_DIR, 'blocks'));
+await replaceFolder(staging, join(OUT_DIR, 'blocks'));
 step('done');

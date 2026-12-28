@@ -58,8 +58,8 @@ function separation(ra1: number, dec1: number, ra2: number, dec2: number): numbe
   return 2 * Math.asin(Math.min(1, Math.sqrt(a)));
 }
 
-/** For each named star, the row of the same star in Gaia, or -1. named[0] is the Sun and never matches. */
-export function matchStars(named: SkyPosition[], distances: ArrayLike<number>, g: GaiaStars): Int32Array {
+/** Finds the named stars that may be within WIDE of a place in the sky. named[0] is the Sun and is left out. */
+function neighbourhood(named: SkyPosition[]): (ra: number, dec: number) => number[] {
   // Sky divided into bands of declination, and each band into columns of about the same width.
   const columns = (band: number) => Math.max(1, Math.floor((360 * Math.cos(Math.min(90, Math.abs(band * BAND) + BAND) * DEG)) / BAND));
   const cells = new Map<number, number[]>();
@@ -80,13 +80,19 @@ export function matchStars(named: SkyPosition[], distances: ArrayLike<number>, g
     }
   }
 
+  return (ra, dec) => {
+    const band = Math.floor(dec / BAND);
+    const n = columns(band);
+    return cells.get(band * 10_000 + (Math.floor((ra / 360) * n) % n)) ?? [];
+  };
+}
+
+/** For each named star, the row of the same star in Gaia, or -1. */
+export function matchStars(named: SkyPosition[], distances: ArrayLike<number>, g: GaiaStars): Int32Array {
+  const near = neighbourhood(named);
   const pairs: { i: number; j: number; sep: number }[] = [];
   for (let j = 0; j < g.count; j++) {
-    const band = Math.floor(g.dec[j] / BAND);
-    const n = columns(band);
-    const nearby = cells.get(band * 10_000 + (Math.floor((g.ra[j] / 360) * n) % n));
-    if (!nearby) continue;
-    for (const i of nearby) {
+    for (const i of near(g.ra[j], g.dec[j])) {
       const difference = Math.abs(named[i].mag - g.v[j]);
       if (difference > 1.5) continue;
       const sep = separation(named[i].ra, named[i].dec, g.ra[j], g.dec[j]);
@@ -104,6 +110,23 @@ export function matchStars(named: SkyPosition[], distances: ArrayLike<number>, g
     taken.add(j);
   }
   return match;
+}
+
+/** Closer than this, the old catalogues often give one brightness for two stars. */
+const BLENDED = 5 * ARCSEC;
+
+/** Gaia stars whose light is already part of a named star beside them. Fainter than 5 magnitudes below, it adds under 1%. */
+export function countedAlready(named: SkyPosition[], distances: ArrayLike<number>, g: GaiaStars, taken: Set<number>): Set<number> {
+  const near = neighbourhood(named);
+  const out = new Set<number>();
+  for (let j = 0; j < g.count; j++) {
+    if (taken.has(j)) continue;
+    for (const i of near(g.ra[j], g.dec[j])) {
+      if (g.v[j] > named[i].mag + 5 || Math.abs(distances[i] / g.dist[j] - 1) > 0.4) continue;
+      if (separation(named[i].ra, named[i].dec, g.ra[j], g.dec[j]) < BLENDED) out.add(j);
+    }
+  }
+  return out;
 }
 
 /** Gives named stars Gaia's distance where that is more exact. How bright they look from Earth does not change. */

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { NO_DISTANCE } from '../src/catalogue.ts';
-import { applyMatches, gaiaToBV, gaiaToV, matchStars } from '../scripts/merge-gaia.ts';
+import { applyMatches, countedAlready, gaiaToBV, gaiaToV, matchStars } from '../scripts/merge-gaia.ts';
 import type { GaiaStars, SkyPosition } from '../scripts/merge-gaia.ts';
 import { makeCatalogue } from './helpers.ts';
 
@@ -51,6 +51,18 @@ describe('recognising the same star in both catalogues', () => {
     const g = gaia({ ra: 359.9999, dec: 0, dist: 50, v: 5 }, { ra: 200, dec: 89.9999, dist: 50, v: 5 });
     expect([...matchStars([sun, at(0.0001, 0, 5), at(20, 89.9999, 5)], [0, 50, 50], g)]).toEqual([-1, 0, 1]);
   });
+});
+
+describe('light that is already counted', () => {
+  // Izar: one star of magnitude 2.35 in the old catalogue, whose companion Gaia lists by itself.
+  const izar = at(221.2465, 27.0742, 2.35);
+  const beside = (arcsec: number, v: number, dist: number) => gaia({ ra: 221.2465, dec: 27.0742 + arcsec * ARCSEC, dist, v });
+  const left = (g: GaiaStars, taken = new Set<number>()) => [...countedAlready([sun, izar], [0, 62.1], g, taken)];
+  test('a close companion is not added again', () => expect(left(beside(2.9, 5, 66.3))).toEqual([0]));
+  test('a star further off in the sky is kept', () => expect(left(beside(6, 5, 66.3))).toEqual([]));
+  test('a star far behind is kept', () => expect(left(beside(2.9, 5, 300))).toEqual([]));
+  test('a companion too faint to have added light is kept', () => expect(left(beside(2.9, 9, 66.3))).toEqual([]));
+  test('a star already matched to a named one is not judged again', () => expect(left(beside(2.9, 5, 66.3), new Set([0]))).toEqual([]));
 });
 
 describe('taking the better distance', () => {
