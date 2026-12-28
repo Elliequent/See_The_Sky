@@ -67,7 +67,7 @@ Gaia measures direction superbly but distance less well, and the error grows wit
 ## Star data
 
 - **Source:** Gaia DR4 (released 2 December 2026). Hipparcos supplies the brightest stars, which Gaia handles poorly. Stars in both are matched so none appears twice.
-- **Quality cut:** distance measured to better than 20%. Destinations need better than 5%.
+- **Quality cut:** stars visible from Earth (magnitude 6.5 or brighter) are always kept. Fainter stars need a distance error of 20% or less. Destinations need 20% or less, and the uncertainty is shown. Stars visible from Earth with no usable distance appear only in the Sun's sky. **[Elaine, approved 2026-12-28]**
 - **Which stars to keep:** absolute magnitude (true brightness; lower is brighter):
 
 | Distance from the Sun | Keep stars down to |
