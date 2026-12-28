@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { NO_DISTANCE } from '../src/catalogue.ts';
 import type { Catalogue } from '../src/catalogue.ts';
 import * as explore from '../src/explore.ts';
-import { SUGGESTED, canVisit, seedOf, starAt, surprise, titleOf } from '../src/explore.ts';
+import { SUGGESTED, canVisit, edgeDirection, seedOf, starAt, surprise, titleOf } from '../src/explore.ts';
 import { computeSky } from '../src/sky.ts';
 import { evenDust, indexOf, makeCatalogue, realCatalogue } from './helpers.ts';
 
@@ -55,9 +55,27 @@ describe('destinations', () => {
 describe('what the screen says', () => {
   const status = (c: typeof real, host: number) => explore.statusText(starAt(c, host), computeSky([c], { source: 'named', row: host }, clear));
   test('never claims simulated stars', () => expect(status(real, 0).simulated).toBe('Simulated stars: 0%'));
-  test('admits when nearby dim stars are missing', () => {
-    expect(status(real, indexOf(real, 'Sirius')).status).toBe('Measured sky');
-    expect(status(real, indexOf(real, 'Betelgeuse')).status).toBe('Measured sky, incomplete: dim nearby stars are missing from this catalogue');
+  test('says when the edge of the map is near', () => {
+    const c = makeCatalogue({ pos: [0, 749, 0] }, { pos: [0, 0, 751] });
+    expect(status(c, 0).status).toBe('Measured sky');
+    expect(status(c, 1).status).toBe('Measured sky');
+    expect(status(c, 2).status).toBe('Near the edge of the map');
+    const warning = 'Bright stars are reliable here, but which dim stars are close by is only approximate.';
+    expect(status(c, 1).notes).not.toContain(warning);
+    expect(status(c, 2).notes).toContain(warning);
+  });
+  test('the edge lies directly away from the Sun', () => {
+    expect(edgeDirection([0, 749, 0])).toBeNull();
+    expect(edgeDirection([0, 0, 0])).toBeNull();
+    expect(edgeDirection([0, 0, -751])).toEqual([0, 0, -1]);
+    const d = edgeDirection([500, 500, 500])!;
+    expect(Math.hypot(...d)).toBeCloseTo(1, 9);
+    expect(d[0]).toBeGreaterThan(0);
+  });
+  test('gives uncertainty in light-years as well as percent', () => {
+    const c = makeCatalogue({ pos: [100, 0, 0], error: 0.1 });
+    expect(status(c, 1).notes).toContain('Distance to this star is uncertain by about 10%, or 32.6 light-years.');
+    expect(describeStar(c, 0, 1).source).toContain('uncertain by about 10%, or 32.6 light-years');
   });
   test('gives the uncertainty and what was left out', () => {
     const notes = status(real, indexOf(real, 'Betelgeuse')).notes.join(' | ');

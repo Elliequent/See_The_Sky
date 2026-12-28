@@ -34,8 +34,8 @@ body[data-travelling] #sky { opacity: 0.55; }
 }
 h1 { font-size: clamp(38px, 6.2vw, 84px); letter-spacing: -0.035em; color: var(--star); text-wrap: balance; }
 #distance { margin-top: 8px; }
-#message { max-width: 520px; }
-#retry { margin-top: 10px; min-height: 44px; padding: 0 20px; border-radius: 22px; pointer-events: auto; background: var(--star); color: #000; font-weight: 600; }
+#message { max-width: 520px; text-wrap: balance; }
+#retry { margin-top: 10px; min-height: 44px; padding: 0 20px; border-radius: 22px; pointer-events: auto; background: var(--star); color: var(--on-star); font-weight: 600; text-shadow: none; }
 #message:not(:empty) { margin-top: 8px; }
 
 .dock {
@@ -71,6 +71,9 @@ h1 { font-size: clamp(38px, 6.2vw, 84px); letter-spacing: -0.035em; color: var(-
 summary { cursor: pointer; text-decoration: underline; text-underline-offset: 3px; list-style: none; padding: 4px 0; }
 summary::-webkit-details-marker { display: none; }
 #notes { list-style: none; padding: 0; display: grid; gap: 6px; }
+
+/* Where the data runs out. Positioned by script. */
+#edge { position: fixed; top: 0; left: 0; width: min(330px, calc(100vw - 28px)); padding-top: 12px; border-top: 3px solid var(--star); text-align: center; font-size: 15px; text-shadow: 0 0 6px #000, 0 0 2px #000; pointer-events: none; }
 
 /* Beside the chosen star. Positioned by script. */
 #marker { position: fixed; top: 0; left: 0; width: 34px; height: 34px; margin: -17px 0 0 -17px; pointer-events: none; border: 1.5px solid var(--star); border-radius: 50%; }

@@ -128,7 +128,16 @@ export class SkyRenderer {
   /** Where a direction (catalogue axes) falls on the canvas, in CSS pixels, or null if out of view. */
   project(d: Vec3): { x: number; y: number } | null {
     const p = new Vector3(...this.toWorld(d));
-    if (p.y < 0) return null;
+    return p.y < 0 ? null : this.toScreen(p);
+  }
+
+  /** The point on the horizon at the same compass bearing as a direction, even one below the ground. */
+  projectBearing(d: Vec3): { x: number; y: number } | null {
+    const [x, , z] = this.toWorld(d);
+    return this.toScreen(new Vector3(x, 0, z).normalize());
+  }
+
+  private toScreen(p: Vector3): { x: number; y: number } | null {
     p.applyMatrix4(this.camera.matrixWorldInverse);
     if (p.z >= 0) return null;
     p.applyMatrix4(this.camera.projectionMatrix);

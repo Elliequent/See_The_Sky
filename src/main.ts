@@ -3,7 +3,7 @@ import './style.css';
 import { accentFor } from './accent.ts';
 import type { StarSet } from './catalogue.ts';
 import {
-  SUGGESTED, canVisit, describe, distanceFromEarth, homeText, search, seedOf, starAt, statusText, surprise, titleOf,
+  SUGGESTED, canVisit, describe, distanceFromEarth, edgeDirection, homeText, search, seedOf, starAt, statusText, surprise, titleOf,
 } from './explore.ts';
 import type { Refusal, Star } from './explore.ts';
 import { StarStore } from './loader.ts';
@@ -50,13 +50,35 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
     return [d[0] / length, d[1] / length, d[2] / length];
   };
 
+  /** Marks where the data runs out, on the horizon but clear of the place name and the honesty line. */
+  function placeEdge() {
+    const outward = edgeDirection(host.pos);
+    const at = outward && renderer.projectBearing(outward);
+    const mark = $('edge');
+    mark.hidden = !at;
+    if (!at) return;
+    const gap = 12;
+    const { offsetWidth: w, offsetHeight: h } = mark;
+    const x = Math.max(gap, Math.min(at.x - w / 2, innerWidth - w - gap));
+    const clear = (id: string) => {
+      const box = $(id).getBoundingClientRect();
+      return box.right + gap <= x || box.left >= x + w + gap ? null : box;
+    };
+    const y = Math.min(at.y, clear('place')?.top ?? Infinity) - h - gap;
+    const details = $('details').hidden ? null : clear('details');
+    mark.hidden = y < (clear('truth')?.bottom ?? 0) + gap || (details !== null && details.top < y + h && details.bottom > y);
+    mark.style.translate = `${x}px ${y}px`;
+  }
+
   function placeMarker() {
     const at = selected === null ? null : renderer.project(directionTo(selected));
     $('marker').hidden = !at;
     $('details').hidden = !at;
-    if (!at) return;
-    $('marker').style.translate = `${at.x}px ${at.y}px`;
-    placeDetails(at);
+    if (at) {
+      $('marker').style.translate = `${at.x}px ${at.y}px`;
+      placeDetails(at);
+    }
+    placeEdge();
   }
 
   /** Puts the details beside the star, clear of the name, the dock and the honesty line. */

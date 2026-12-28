@@ -90,7 +90,7 @@ async function mainFlow() {
   assert.ok(!before.equals(await snap(page, 'alpha-centauri-right')), 'arrow keys should look around');
 
   await visit(page, 'Betelgeuse');
-  await page.getByText(/incomplete: dim nearby stars/).waitFor();
+  await page.getByText('Measured sky', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Surprise me' }).click();
   await arrived(page);
   assert.notEqual(await place(page), 'Betelgeuse');
@@ -272,6 +272,47 @@ async function travelling() {
   assert.deepEqual(problems, []);
 }
 
+/** The end of the data is marked on the horizon, in the direction away from the Sun. */
+async function edge() {
+  const { page, problems } = await open();
+  await ready(page);
+  const marker = page.locator('#edge');
+  /** Looks right round the horizon and counts the views that show the marker. */
+  const lookRound = async (check?: () => Promise<void>) => {
+    for (let k = 0; k < 20; k++) await page.keyboard.press('ArrowDown');
+    for (let k = 0; k < 5; k++) await page.keyboard.press('ArrowUp');
+    let shown = 0;
+    for (let k = 0; k < 74; k++) {
+      await page.keyboard.press('ArrowRight');
+      if (await marker.isHidden()) continue;
+      if (shown++ % 4 === 0) await check?.();
+    }
+    return shown;
+  };
+  for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 780 }, { width: 360, height: 640 }]) {
+    await page.setViewportSize(size);
+    await visit(page, 'Sigma Cygni');
+    await page.getByText('Near the edge of the map').waitFor();
+    await page.getByRole('button', { name: 'Face the Sun' }).click();
+    assert.ok(await marker.isHidden(), 'the edge is not towards home');
+    await page.keyboard.press('Escape');
+    const shown = await lookRound(async () => {
+      const at = (await marker.boundingBox())!;
+      assert.ok(at.x >= 0 && at.x + at.width <= size.width && at.y >= 0, `the marker should stay on screen at ${size.width}`);
+      for (const other of ['#place', '.dock', '#truth']) {
+        const b = (await page.locator(other).boundingBox())!;
+        assert.ok(at.x + at.width <= b.x || b.x + b.width <= at.x || at.y + at.height <= b.y || b.y + b.height <= at.y, `the marker should not cover ${other} at ${size.width}`);
+      }
+      await snap(page, `edge-${size.width}`);
+    });
+    assert.ok(shown > 2 && shown < 40, `the marker belongs in one direction (${shown} of 74 views)`);
+    assert.equal(await marker.textContent(), 'Edge of the map: darkness this way may be missing data, not empty space.');
+  }
+  await visit(page, 'Betelgeuse');
+  assert.equal(await lookRound(), 0, 'Betelgeuse is well inside the map');
+  assert.deepEqual(problems, []);
+}
+
 async function changedMind() {
   const { page } = await open();
   await ready(page);
@@ -348,7 +389,7 @@ try {
   hostedSite = await preview({ ...site, base: '/See_The_Sky/', preview: { port: 5198, host: '127.0.0.1' } });
   hostedBase = hostedSite.resolvedUrls!.local[0];
   browser = await chromium.launch({ channel: 'msedge', args: ['--enable-unsafe-swiftshader'] });
-  const checks = { mainFlow, starlight, phone, graphicsReset, slowLoad, strayClicks, travelling, changedMind, brokenTrip, hosted, missingData, noGraphics };
+  const checks = { mainFlow, starlight, phone, graphicsReset, slowLoad, strayClicks, travelling, edge, changedMind, brokenTrip, hosted, missingData, noGraphics };
   const results = await Promise.allSettled(Object.values(checks).map((check) => check()));
   results.forEach((r, i) => {
     console.log(`${r.status === 'fulfilled' ? 'PASS' : 'FAIL'} ${Object.keys(checks)[i]}`);

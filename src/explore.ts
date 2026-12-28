@@ -9,10 +9,10 @@ import type { Sky } from './sky.ts';
 export const LY_PER_PC = 3.26156;
 const AU_PER_PC = 206_265;
 const EDGE_PC = 1000;
+/** From here on, the end of the data is close enough to show in the sky. */
+const EDGE_ZONE_PC = 750;
 /** Rounded as the star files round it, so that exactly 20% still counts. */
 const MAX_ERROR = Math.fround(0.2);
-/** Beyond this the catalogue starts to miss dim stars near the host. */
-const COMPLETE_PC = 10;
 
 export const SUGGESTED = [
   'Sol', 'Rigil Kentaurus', 'Sirius', 'Vega', 'Polaris', 'Alcyone', 'Betelgeuse', 'Rigel', 'Antares', 'Deneb',
@@ -64,6 +64,12 @@ export function canVisit(s: Star): true | Refusal {
   return true;
 }
 
+/** Which way the data runs out: away from the Sun. Null while the edge is still far off. */
+export function edgeDirection(host: Vec3): Vec3 | null {
+  const pc = Math.hypot(...host);
+  return pc < EDGE_ZONE_PC ? null : [host[0] / pc, host[1] / pc, host[2] / pc];
+}
+
 function magnitudeFrom(host: Star, s: Star, dust: Dust): number {
   return s.hasDistance ? apparentMag(s.absMag, between(host, s)) + dimming(dust, host.pos, s.pos) : s.absMag;
 }
@@ -113,7 +119,7 @@ export function statusText(host: Star, sky: Sky): { status: string; simulated: s
     const error = host.distError;
     notes.push(Number.isNaN(error)
       ? 'Distance uncertainty not recorded for this star.'
-      : `Distance to this star is uncertain by about ${Math.max(1, Math.round(error * 100))}%.`);
+      : `Distance to this star is ${uncertainty(host)}.`);
   }
   // From the Sun, a star's direction and brightness are right however uncertain its distance.
   const poor = home ? 0 : sky.row.reduce((n, i, k) => n + (sky.sources[sky.source[k]].distError[i] > MAX_ERROR ? 1 : 0), 0);
@@ -127,10 +133,10 @@ export function statusText(host: Star, sky: Sky): { status: string; simulated: s
     const n = sky.omittedCoincident;
     notes.push(`${n} companion${n === 1 ? ' is' : 's are'} left out: too close to this star for the catalogue to say where.`);
   }
+  const nearEdge = edgeDirection(host.pos) !== null;
+  if (nearEdge) notes.push('Bright stars are reliable here, but which dim stars are close by is only approximate.');
   return {
-    status: fromSun(host) <= COMPLETE_PC
-      ? 'Measured sky'
-      : 'Measured sky, incomplete: dim nearby stars are missing from this catalogue',
+    status: nearEdge ? 'Near the edge of the map' : 'Measured sky',
     simulated: 'Simulated stars: 0%',
     notes,
   };
@@ -142,13 +148,18 @@ function formatDistance(pc: number): string {
   return `${ly < 100 ? ly.toFixed(1) : Math.round(ly).toLocaleString('en')} light-years`;
 }
 
+function uncertainty(s: Star): string {
+  if (!Number.isFinite(s.distError)) return 'very uncertain';
+  return `uncertain by about ${Math.max(1, Math.round(s.distError * 100))}%, or ${formatDistance(fromSun(s) * s.distError)}`;
+}
+
 function sourceText(host: Star, s: Star): string {
   const source = s.name === null ? 'Gaia DR4 catalogue' : 'HYG, Hipparcos and Gaia catalogues';
   if (!s.hasDistance) return `Direction and brightness measured, distance unknown (${source}).`;
   if (isSun(s)) return `Position and brightness measured (${source}).`;
   const error = s.distError;
   if (Number.isNaN(error)) return `Position and brightness measured; distance uncertainty is not recorded (${source}).`;
-  const amount = Number.isFinite(error) ? `uncertain by about ${Math.max(1, Math.round(error * 100))}%` : 'very uncertain';
+  const amount = uncertainty(s);
   if (error > MAX_ERROR && !isSun(host)) {
     return `A real star, but its distance is ${amount}, so its place and brightness in this sky are approximate (${source}).`;
   }
