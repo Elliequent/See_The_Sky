@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { NO_DISTANCE, encode } from '../src/catalogue.ts';
 import type { Catalogue, StarName } from '../src/catalogue.ts';
+import { GENITIVE } from './constellations.ts';
 import { RAW_DIR, SOURCES } from './fetch-data.ts';
 
 const OUT_DIR = join(import.meta.dirname, '../public/data');
@@ -46,14 +47,17 @@ function nameStar(get: (column: string) => string): StarName {
   if (get('id') === '0') return { name: 'Sol', aliases: ['Sun', 'Earth'] };
   const bayer = get('bayer').replace(/^[A-Z][a-z]+/, (g) => GREEK[g] ?? g);
   const con = get('con');
-  const all = [
+  // "Alpha-1 Centauri" is also known simply as "Alpha Centauri".
+  const inConstellation = [bayer, bayer.replace(/-\d+$/, ''), get('flam')]
+    .filter((n) => n && con)
+    .flatMap((n) => [`${n} ${GENITIVE[con] ?? con}`, `${n} ${con}`]);
+  const all = [...new Set([
     get('proper'),
-    bayer && con && `${bayer} ${con}`,
-    get('flam') && con && `${get('flam')} ${con}`,
+    ...inConstellation,
     get('hip') && `HIP ${get('hip')}`,
     get('gl'),
     get('hd') && `HD ${get('hd')}`,
-  ].filter((n) => n !== '');
+  ])].filter((n) => n !== '');
   const [name = `HYG ${get('id')}`, ...aliases] = all;
   return { name, aliases };
 }
@@ -72,9 +76,11 @@ export function buildCatalogue(hygCsv: string, hip2Tsv: string): Catalogue {
     const mag = num('mag');
     const noDistance = num('dist') >= UNKNOWN_DISTANCE;
     const error = isSun ? 0 : get('hip') ? (errors.get(num('hip')) ?? Infinity) : NaN;
+    let pos = isSun ? [0, 0, 0] : [num('x'), num('y'), num('z')];
+    // Checked before anything is dropped, because comparisons with NaN are always false.
+    if (![mag, ...pos].every(Number.isFinite)) throw new Error(`HYG: damaged row for star ${get('id')}`);
     if (mag > NAKED_EYE && (noDistance || error > MAX_ERROR)) continue;
 
-    let pos = isSun ? [0, 0, 0] : [num('x'), num('y'), num('z')];
     if (noDistance) pos = pos.map((v) => v / Math.hypot(...pos));
     stars.push({
       pos,

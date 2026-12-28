@@ -4,11 +4,14 @@ import { pathToFileURL } from 'node:url';
 
 export const RAW_DIR = join(import.meta.dirname, '../data/raw');
 
-const HYG_MIN_ROWS = 119_000;
-const HIP2_MIN_ROWS = 117_000;
+// Both catalogues are finished, published versions, so their sizes are fixed.
+const HYG_ROWS = 119_626;
+const HIP2_ROWS = 117_955;
 
-function requireRows(found: number, minimum: number, name: string) {
-  if (found < minimum) throw new Error(`${name}: download is incomplete (${found} rows, expected at least ${minimum})`);
+function requireWhole(found: number, expected: number, ending: boolean, name: string) {
+  if (found !== expected || !ending) {
+    throw new Error(`${name}: download is incomplete (${found} of ${expected} rows${ending ? '' : ', cut off at the end'})`);
+  }
 }
 
 export function validateHyg(text: string): void {
@@ -16,14 +19,15 @@ export function validateHyg(text: string): void {
   if (!/"?id"?,"?hip"?,/.test(heading) || !heading.includes('absmag')) {
     throw new Error('HYG: this is not a star catalogue (the server may have sent an error page)');
   }
-  requireRows(text.trimEnd().split('\n').length - 1, HYG_MIN_ROWS, 'HYG');
+  requireWhole(text.trimEnd().split('\n').length - 1, HYG_ROWS, text.endsWith('\n'), 'HYG');
 }
 
 export function validateHip2(text: string): void {
   if (!/^HIP\tPlx\te_Plx/m.test(text)) {
     throw new Error('Hipparcos: this is not a star catalogue (the server may have sent an error page)');
   }
-  requireRows(text.match(/^ *\d+\t/gm)?.length ?? 0, HIP2_MIN_ROWS, 'Hipparcos');
+  // VizieR ends a complete table with a blank line.
+  requireWhole(text.match(/^ *\d+\t/gm)?.length ?? 0, HIP2_ROWS, /\n\r?\n$/.test(text), 'Hipparcos');
 }
 
 export const SOURCES = [

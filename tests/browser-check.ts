@@ -1,10 +1,11 @@
 /** Drives the real app in Edge. Run with: npm run check */
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import type { Browser, Page } from 'playwright-core';
-import { createServer } from 'vite';
+import { createServer, preview } from 'vite';
 
 const OUT = join(import.meta.dirname, '../test-output');
 await mkdir(OUT, { recursive: true });
@@ -12,17 +13,18 @@ await mkdir(OUT, { recursive: true });
 const server = await createServer({ root: join(import.meta.dirname, '..'), logLevel: 'error', server: { port: 5199, host: '127.0.0.1' } });
 let browser: Browser | undefined;
 
-async function open(prepare?: (page: Page) => Promise<unknown>, size = { width: 1280, height: 800 }) {
+async function open(prepare?: (page: Page) => Promise<unknown>, size = { width: 1280, height: 800 }, address = base) {
   const page = await browser!.newPage({ viewport: size });
+  page.setDefaultTimeout(10_000);
   const problems: string[] = [];
   page.on('console', (m) => m.type() === 'error' && problems.push(m.text()));
   page.on('pageerror', (e) => problems.push(e.message));
   page.on('request', (r) => {
     const url = new URL(r.url());
-    if (url.protocol.startsWith('http') && url.host !== new URL(base).host) problems.push(`outside request: ${r.url()}`);
+    if (url.protocol.startsWith('http') && url.host !== new URL(address).host) problems.push(`outside request: ${r.url()}`);
   });
   await prepare?.(page);
-  await page.goto(base);
+  await page.goto(address);
   return { page, problems };
 }
 const ready = (page: Page) => page.waitForSelector('body[data-ready]', { timeout: 20_000 });
@@ -80,7 +82,6 @@ async function mainFlow() {
   assert.equal(await place(page), 'Sirius', 'an unmatched search should not move you');
 
   await visit(page, 'Rigil Kentaurus');
-  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
   const before = await snap(page, 'alpha-centauri');
   await glare(page);
   await page.keyboard.press('ArrowRight');
@@ -90,6 +91,9 @@ async function mainFlow() {
   await page.getByText(/incomplete: dim nearby stars/).waitFor();
   await page.getByRole('button', { name: 'Surprise me' }).click();
   assert.notEqual(await place(page), 'Betelgeuse');
+  const still = await snap(page, 'surprise');
+  await page.keyboard.press('ArrowLeft');
+  assert.ok(!still.equals(await snap(page, 'surprise-left')), 'arrow keys should work after pressing a button');
   await page.getByRole('button', { name: 'About' }).click();
   await page.getByText(/CC BY-SA/).waitFor();
   await snap(page, 'about');
@@ -137,7 +141,73 @@ async function phone() {
   await ready(page);
   await snap(page, 'phone');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scrolling');
+  await visit(page, 'Betelgeuse');
+  await page.getByRole('button', { name: 'Face the Sun' }).click();
+  await page.locator('#details').waitFor();
+  await snap(page, 'phone-details');
+  const [panel, footer, header] = await Promise.all(['#details', 'footer', 'header'].map((s) => page.locator(s).boundingBox()));
+  assert.ok(panel!.y + panel!.height <= footer!.y, 'the details must not cover the status lines');
+  assert.ok(header!.y + header!.height <= panel!.y, 'the details must not cover the search');
   assert.deepEqual(problems, []);
+}
+
+/** Graphics can reset when a computer sleeps. The sky must come back without being touched. */
+async function graphicsReset() {
+  const { page } = await open();
+  await ready(page);
+  const before = await litPixels(page, await snap(page, 'reset-before'));
+  await page.evaluate(() => {
+    const gl = (document.getElementById('sky') as HTMLCanvasElement).getContext('webgl2')!;
+    Object.assign(window, { lose: gl.getExtension('WEBGL_lose_context') });
+    (window as unknown as { lose: WEBGL_lose_context }).lose.loseContext();
+  });
+  await page.getByText('The sky has stopped drawing').waitFor();
+  await page.evaluate(() => (window as unknown as { lose: WEBGL_lose_context }).lose.restoreContext());
+  await page.getByText('The sky has stopped drawing').waitFor({ state: 'hidden' });
+  await page.waitForTimeout(300);
+  assert.equal(await litPixels(page, await snap(page, 'reset-after')), before, 'the stars should return');
+}
+
+async function slowLoad() {
+  let release = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  const { page } = await open((p) => p.route('**/stars.bin', async (r) => {
+    await held;
+    await r.continue();
+  }));
+  await page.getByText('Loading stars').waitFor();
+  assert.ok(await page.locator('header').evaluate((e) => (e as HTMLElement).inert), 'controls should wait for the stars');
+  release();
+  await ready(page);
+  assert.equal(await place(page), 'Sol');
+  assert.ok(!(await page.locator('header').evaluate((e) => (e as HTMLElement).inert)));
+}
+
+/** Right-clicks and two-finger pinches must not select a star. */
+async function strayClicks() {
+  const { page } = await open();
+  await ready(page);
+  await visit(page, 'Sirius');
+  await page.getByRole('button', { name: 'Face the Sun' }).click();
+  await page.getByRole('button', { name: 'Close details' }).click();
+  await page.mouse.click(640, 400, { button: 'right' });
+  assert.ok(await page.locator('#details').isHidden(), 'right-click should not select');
+  const touch = await page.context().newCDPSession(page);
+  const points = [{ x: 640, y: 400, id: 1 }, { x: 700, y: 400, id: 2 }];
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: points });
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: points.slice(0, 1) });
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  assert.ok(await page.locator('#details').isHidden(), 'a two-finger tap should not select');
+}
+
+/** The built site, served from a sub-folder as a web host might. */
+async function hosted() {
+  const { page, problems } = await open(undefined, undefined, hostedBase);
+  await ready(page);
+  await page.getByText('Simulated stars: 0%').waitFor();
+  assert.deepEqual(problems, []);
+  const { page: broken } = await open((p) => p.route('**/stars.bin', (r) => r.abort()), undefined, hostedBase);
+  await broken.getByText('Check your connection').waitFor();
 }
 
 async function missingData() {
@@ -153,20 +223,31 @@ async function noGraphics() {
 }
 
 let base = '';
+let hostedBase = '';
+const root = join(import.meta.dirname, '..');
+const site = { root, logLevel: 'error' as const, build: { outDir: join(OUT, 'site') } };
+let hostedSite: Awaited<ReturnType<typeof preview>> | undefined;
 try {
   await server.listen();
   base = server.resolvedUrls!.local[0];
+  // Built separately: the dev server marks this process as development.
+  execFileSync(process.execPath, ['node_modules/vite/bin/vite.js', 'build', '--outDir', site.build.outDir, '--emptyOutDir'], {
+    cwd: root, stdio: 'pipe', env: { ...process.env, NODE_ENV: 'production' },
+  });
+  hostedSite = await preview({ ...site, base: '/See_The_Sky/', preview: { port: 5198, host: '127.0.0.1' } });
+  hostedBase = hostedSite.resolvedUrls!.local[0];
   browser = await chromium.launch({ channel: 'msedge', args: ['--enable-unsafe-swiftshader'] });
-  const checks = { mainFlow, phone, missingData, noGraphics };
+  const checks = { mainFlow, phone, graphicsReset, slowLoad, strayClicks, hosted, missingData, noGraphics };
   const results = await Promise.allSettled(Object.values(checks).map((check) => check()));
   results.forEach((r, i) => {
     console.log(`${r.status === 'fulfilled' ? 'PASS' : 'FAIL'} ${Object.keys(checks)[i]}`);
     if (r.status === 'rejected') {
-      console.error(r.reason);
+      console.error(r.reason instanceof Error ? r.reason.message : r.reason);
       process.exitCode = 1;
     }
   });
 } finally {
   await browser?.close();
+  await hostedSite?.close();
   await server.close();
 }

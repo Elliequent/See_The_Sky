@@ -86,6 +86,8 @@ export class SkyRenderer {
     ground.frustumCulled = false;
     this.scene.add(stars, ground);
 
+    // Graphics can reset, for example when a computer sleeps. Nothing else would ask for a redraw.
+    canvas.addEventListener('webglcontextrestored', () => this.draw());
     new ResizeObserver(() => this.resize()).observe(canvas);
     this.resize();
   }

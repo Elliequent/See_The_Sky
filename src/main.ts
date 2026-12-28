@@ -24,6 +24,12 @@ function fail(text: string) {
   $('failure').hidden = false;
 }
 
+canvas.addEventListener('webglcontextlost', () => fail('The sky has stopped drawing.\nWaiting for your graphics to recover…'));
+canvas.addEventListener('webglcontextrestored', () => ($('failure').hidden = true));
+new ResizeObserver(() => {
+  document.documentElement.style.setProperty('--footer-height', `${document.querySelector('footer')!.offsetHeight}px`);
+}).observe(document.querySelector('footer')!);
+
 async function loadCatalogue(): Promise<Catalogue> {
   const get = async (file: string) => {
     const response = await fetch(`${import.meta.env.BASE_URL}data/${file}`);
@@ -112,6 +118,7 @@ function start(c: Catalogue, renderer: SkyRenderer) {
   // Looking around. Two pointers pinch to zoom.
   const pointers = new Map<number, { x: number; y: number }>();
   let travelled = 0;
+  let isClick = false;
   const spread = () => {
     const [a, b] = [...pointers.values()];
     return Math.hypot(a.x - b.x, a.y - b.y);
@@ -119,6 +126,8 @@ function start(c: Catalogue, renderer: SkyRenderer) {
   canvas.addEventListener('pointerdown', (e) => {
     canvas.setPointerCapture(e.pointerId);
     if (pointers.size === 0) travelled = 0;
+    // Only a single finger or the main mouse button can pick a star.
+    isClick = pointers.size === 0 && e.button === 0;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   });
   canvas.addEventListener('pointermove', (e) => {
@@ -134,7 +143,7 @@ function start(c: Catalogue, renderer: SkyRenderer) {
     else if (pointers.size === 2) look(zoomView(view, (before - spread()) * 4));
   });
   canvas.addEventListener('pointerup', (e) => {
-    if (pointers.size === 1 && travelled < 5) select(renderer.pick(e.clientX, e.clientY));
+    if (isClick && travelled < 5) select(renderer.pick(e.clientX, e.clientY));
   });
   canvas.addEventListener('lostpointercapture', (e) => pointers.delete(e.pointerId));
   canvas.addEventListener('wheel', (e) => {
@@ -144,7 +153,7 @@ function start(c: Catalogue, renderer: SkyRenderer) {
   addEventListener('resize', () => requestAnimationFrame(placeMarker));
 
   addEventListener('keydown', (e) => {
-    if ((e.target !== document.body && e.target !== canvas) || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.target === input || $<HTMLDialogElement>('about').open || e.ctrlKey || e.metaKey || e.altKey) return;
     const step = canvas.clientHeight / 14;
     const moves: Record<string, () => View> = {
       ArrowLeft: () => dragView(view, step, 0, canvas.clientHeight),
@@ -181,6 +190,7 @@ function start(c: Catalogue, renderer: SkyRenderer) {
     input.value = '';
     closeResults();
     visit(i);
+    canvas.focus({ preventScroll: true });
   }
   function showResults() {
     const typed = input.value.trim() !== '';
@@ -219,7 +229,10 @@ function start(c: Catalogue, renderer: SkyRenderer) {
   });
 
   $('surprise').addEventListener('click', () => visit(surprise(c, Math.random)));
-  $('go').addEventListener('click', () => selected !== null && visit(selected));
+  $('go').addEventListener('click', () => {
+    if (selected !== null) visit(selected);
+    canvas.focus({ preventScroll: true });
+  });
   $('close').addEventListener('click', () => select(null));
   $('rotate').addEventListener('click', () => setHorizon(!flipped));
   $('about-open').addEventListener('click', () => $<HTMLDialogElement>('about').showModal());
@@ -234,6 +247,8 @@ function start(c: Catalogue, renderer: SkyRenderer) {
 
   look(view);
   visit(0);
+  $('label').hidden = false;
+  for (const controls of document.querySelectorAll<HTMLElement>('header, nav')) controls.inert = false;
   requestAnimationFrame(() => requestAnimationFrame(() => (document.body.dataset.ready = '')));
 }
 
@@ -248,6 +263,8 @@ if (renderer) {
     start(await loadCatalogue(), renderer);
   } catch (error) {
     console.error(error);
-    fail('The star catalogue could not be loaded.\nRun "npm run data" in the project folder, then reload this page.');
+    fail(`The star catalogue could not be loaded.\n${import.meta.env.DEV
+      ? 'Run "npm run data" in the project folder, then reload this page.'
+      : 'Check your connection, then reload this page.'}`);
   }
 }

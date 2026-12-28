@@ -13,7 +13,7 @@
 html, body { height: 100%; overflow: hidden; background: #020309; color: var(--ink); }
 #sky { position: fixed; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; outline: none; }
 #sky:active { cursor: grabbing; }
-#sky:focus-visible { box-shadow: inset 0 0 0 2px var(--quiet); }
+#sky:focus-visible { box-shadow: inset 0 0 0 1px var(--line); }
 
 h1, h2 { font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; font-weight: 400; line-height: 1.1; }
 h1 { font-size: 40px; margin: 2px 0 14px; }
@@ -70,6 +70,7 @@ dd { text-align: right; }
   margin: auto; width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; padding: 26px;
   background: #0b0a0b; color: var(--ink); border: 1px solid var(--line); border-radius: 4px;
 }
+a { color: inherit; }
 #about p { margin: 10px 0; }
 #about::backdrop { background: rgb(0 0 0 / 0.6); }
 #failure {
@@ -81,6 +82,10 @@ dd { text-align: right; }
   :root { --gap: 14px; }
   header { right: var(--gap); width: auto; }
   h1 { font-size: 30px; }
-  #details { top: auto; bottom: var(--gap); left: var(--gap); right: var(--gap); width: auto; z-index: 3; }
+  /* Sits above the status lines, which must always stay readable. */
+  #details {
+    top: auto; bottom: calc(var(--gap) * 2 + 48px + var(--footer-height, 60px)); left: var(--gap); right: var(--gap);
+    width: auto; padding: 14px; background: #0b0a0b;
+  }
   footer { left: var(--gap); max-width: none; text-align: left; bottom: calc(var(--gap) + 48px); }
 }

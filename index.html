@@ -11,9 +11,9 @@
     <canvas id="sky" tabindex="0" aria-label="The night sky. Drag or use the arrow keys to look around, plus and minus to zoom."></canvas>
     <div id="marker" hidden></div>
 
-    <header>
-      <p class="label">Night sky from a planet around</p>
-      <h1 id="place">…</h1>
+    <header inert>
+      <p class="label" id="label" hidden>Night sky from a planet around</p>
+      <h1 id="place">Loading stars…</h1>
       <div class="find">
         <input id="search" type="text" role="combobox" aria-label="Find a star to visit" aria-expanded="false"
           aria-controls="results" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Go to a star" />
@@ -36,7 +36,7 @@
       <p id="d-refusal"></p>
     </aside>
 
-    <nav>
+    <nav inert>
       <button id="home" type="button">Face the Sun</button>
       <button id="rotate" type="button">Rotate horizon</button>
       <button id="about-open" type="button">About</button>
@@ -54,7 +54,7 @@
       <p>The planet is imagined, and so is its tilt. That is why the horizon is arbitrary, and why you can rotate it to see the other half of the sky. The planet's own sun is never shown.</p>
       <p>Not shown yet: dust, the Milky Way's glow, nebulae and other galaxies. Far from the Sun, dim nearby stars are missing because this catalogue does not reach them.</p>
       <h3>Star data</h3>
-      <p>HYG star database v4.1 by David Nash, filtered and reformatted, licensed CC BY-SA 4.0. Distance errors from Hipparcos, the New Reduction (F. van Leeuwen, 2007), through VizieR, CDS, Strasbourg. Original observations by ESA's Hipparcos mission.</p>
+      <p><a href="https://github.com/astronexus/HYG-Database">HYG star database v4.1</a> by David Nash, filtered and reformatted, licensed <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. Distance errors from Hipparcos, the New Reduction (F. van Leeuwen, 2007), through VizieR, CDS, Strasbourg. Original observations by ESA's Hipparcos mission.</p>
       <form method="dialog"><button>Close</button></form>
     </dialog>
 

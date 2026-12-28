@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { NO_DISTANCE, decode, encode } from '../src/catalogue.ts';
 import { validateHip2, validateHyg } from '../scripts/fetch-data.ts';
@@ -22,6 +23,21 @@ describe('download validation', () => {
   test('rejects a cut-off file', () => {
     expect(() => validateHip2(HIP_HEAD + '1\t4.5\t1.3\n'.repeat(50_000))).toThrow(/incomplete/);
     expect(() => validateHyg(HYG_HEAD + '\n' + '1,2\n'.repeat(50_000))).toThrow(/incomplete/);
+  });
+});
+
+describe('a real download missing only its tail', () => {
+  const hygFile = readFileSync(new URL('../data/raw/hyg_v41.csv', import.meta.url), 'utf8');
+  const hipFile = readFileSync(new URL('../data/raw/hip2.tsv', import.meta.url), 'utf8');
+  test('the whole files are accepted', () => {
+    expect(() => validateHyg(hygFile)).not.toThrow();
+    expect(() => validateHip2(hipFile)).not.toThrow();
+  });
+  test.each([1, 60, 250, 5000])('HYG cut by %i characters is rejected', (n) => {
+    expect(() => validateHyg(hygFile.slice(0, -n))).toThrow(/incomplete/);
+  });
+  test.each([3, 12, 20_000])('Hipparcos cut by %i characters is rejected', (n) => {
+    expect(() => validateHip2(hipFile.slice(0, -n))).toThrow(/incomplete/);
   });
 });
 
@@ -75,6 +91,10 @@ describe('which stars are kept', () => {
     expect([c.x[0], c.y[0], c.z[0]]).toEqual([0, 0, 0]);
     expect(c.names[0]).toMatchObject({ name: 'Sol', aliases: expect.arrayContaining(['Sun']) });
   });
+  test('a damaged row stops the build', () => {
+    const broken = hyg({ id: 1, hip: 1, mag: 5 }).split(',').slice(0, -12).join(',');
+    expect(() => buildCatalogue(broken, hip2([1, 10, 1]))).toThrow(/damaged row/);
+  });
   test('missing colour is NaN, not zero', () => {
     expect(buildCatalogue(hyg({ id: 1, hip: 1, mag: 5, ci: '' }), hip2([1, 10, 1])).colourIndex[1]).toBeNaN();
   });
@@ -82,7 +102,7 @@ describe('which stars are kept', () => {
     const c = buildCatalogue(hyg(
       { id: 1, hip: 1, mag: 1, proper: 'Betelgeuse', bayer: 'Alp', flam: '58', con: 'Ori' },
       { id: 2, hip: 2, mag: 3, bayer: 'Eta', con: 'Ori' }, { id: 3, hip: 3, mag: 5, flam: '51', con: 'Peg' }), hip2([1, 10, 1], [2, 10, 1], [3, 10, 1]));
-    expect(c.names.map((n) => n.name)).toEqual(['Sol', 'Betelgeuse', 'Eta Ori', '51 Peg']);
-    expect(c.names[1].aliases).toEqual(['Alpha Ori', '58 Ori', 'HIP 1']);
+    expect(c.names.map((n) => n.name)).toEqual(['Sol', 'Betelgeuse', 'Eta Orionis', '51 Pegasi']);
+    expect(c.names[1].aliases).toEqual(['Alpha Orionis', 'Alpha Ori', '58 Orionis', '58 Ori', 'HIP 1']);
   });
 });

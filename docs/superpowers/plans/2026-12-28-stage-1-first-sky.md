@@ -87,18 +87,18 @@ export function buildCatalogue(hygCsv: string, hip2Tsv: string): Catalogue;
 - HYG v4.1: `https://raw.githubusercontent.com/astronexus/HYG-Database/main/hyg/CURRENT/hygdata_v41.csv` (119,626 rows; quoted CSV). `dist >= 100000` means unknown.
 - Hipparcos 2007 errors: `https://vizier.cfa.harvard.edu/viz-bin/asu-tsv?-source=I/311/hip2&-out=HIP&-out=Plx&-out=e_Plx&-out.max=unlimited` (117,955 rows; `#` comments, then three heading lines).
 
-- [ ] **Step 1:** `git init`; set up the project. Scripts: `data` (fetch, then build), `dev`, `build` (type-check, then Vite), `test` (Vitest), `check` (browser check). Commit the existing design and this plan first.
-- [ ] **Step 2:** Write failing tests with small inline fixtures:
+- [x] **Step 1:** `git init`; set up the project. Scripts: `data` (fetch, then build), `dev`, `build` (type-check, then Vite), `test` (Vitest), `check` (browser check). Commit the existing design and this plan first.
+- [x] **Step 2:** Write failing tests with small inline fixtures:
   - `validateHip2('<!doctype html>...')` and `validateHyg('<html>')` throw `/not a star catalogue/`
   - a valid heading with 50,000 rows throws `/incomplete/` (minimums: HYG 119,000, Hipparcos 117,000)
   - `decode(encode(c), names)` returns equal arrays, NaN included; a truncated buffer throws
   - `buildCatalogue` keeps a magnitude 5 star with 30% error; drops a magnitude 8 star with 30% error; keeps a magnitude 8 star with 10% error; keeps a faint star with no HIP number and a known distance; flags a magnitude 4 star with `dist` 100000 as `NO_DISTANCE`; drops a magnitude 8 one
   - error is `e_Plx / Plx`; zero or negative parallax counts as over 20%
   - the Sun is index 0 at exactly (0, 0, 0)
-- [ ] **Step 3:** Run `npm test`. Expected: fails, functions missing.
-- [ ] **Step 4:** Implement. Downloads run in parallel, go to a temporary name, and are renamed only after validation. Existing valid files are reused. Display name: `proper`, else Bayer/Flamsteed with constellation, else `HIP n`, else Gliese name, else `HYG id`. All other identifiers become aliases.
-- [ ] **Step 5:** Run `npm test`, then `npm run data`. Expected: tests pass; the build prints counts and exits with an error unless exactly 206 stars are flagged `NO_DISTANCE` and 8,920 stars other than the Sun are magnitude 6.5 or brighter from Earth.
-- [ ] **Step 6:** Check the HYG repository's licence, and record it and both credits in `README.md`. Commit.
+- [x] **Step 3:** Run `npm test`. Expected: fails, functions missing.
+- [x] **Step 4:** Implement. Downloads run in parallel, go to a temporary name, and are renamed only after validation. Existing valid files are reused. Display name: `proper`, else Bayer/Flamsteed with constellation, else `HIP n`, else Gliese name, else `HYG id`. All other identifiers become aliases.
+- [x] **Step 5:** Run `npm test`, then `npm run data`. Expected: tests pass; the build prints counts and exits with an error unless exactly 206 stars are flagged `NO_DISTANCE` and 8,920 stars other than the Sun are magnitude 6.5 or brighter from Earth.
+- [x] **Step 6:** Check the HYG repository's licence, and record it and both credits in `README.md`. Commit.
 
 ### Task 2: What is visible from here
 
@@ -122,7 +122,7 @@ export function starColour(bv: number): [number, number, number]; // linear RGB,
 export function starLook(mag: number): { size: number; alpha: number };
 ```
 
-- [ ] **Step 1:** Write failing tests:
+- [x] **Step 1:** Write failing tests:
   - `apparentMag(4.85, 10)` is 4.85; the Sun at 1.3248 pc is 0.46 (±0.01)
   - the Sun is visible from 21.3 pc and not from 21.5 pc
   - the host is never in its own sky
@@ -130,12 +130,12 @@ export function starLook(mag: number): { size: number; alpha: number };
   - `NO_DISTANCE` stars appear from the Sun with their stored magnitude; from elsewhere they are counted as omitted
   - `starColour(-0.3)` has blue as its largest channel, `starColour(1.8)` has red, and `starColour(NaN)` is `[1, 1, 1]`
   - `starLook`: size and alpha never decrease as stars brighten; alpha at 6.5 is 0.12; size at -18.8 is 40
-- [ ] **Step 2:** Run `npm test`. Expected: the new tests fail.
-- [ ] **Step 3:** Implement. Do subtraction in 64-bit before normalising. Colour: B-V to temperature by the Ballesteros formula, then the Planckian locus to linear sRGB. Look: `alpha = min(1, 0.12 * 10^(0.24 * (6.5 - mag)))`, `size = min(40, 2 + 1.1 * max(0, 2.6 - mag))` pixels.
-- [ ] **Step 4:** Add tests against the built file, which fail with "run npm run data" if it is absent:
+- [x] **Step 2:** Run `npm test`. Expected: the new tests fail.
+- [x] **Step 3:** Implement. Do subtraction in 64-bit before normalising. Colour: B-V to temperature by the Ballesteros formula, then the Planckian locus to linear sRGB. Look: `alpha = min(1, 0.12 * 10^(0.24 * (6.5 - mag)))`, `size = min(40, 2 + 1.1 * max(0, 2.6 - mag))` pixels.
+- [x] **Step 4:** Add tests against the built file, which fail with "run npm run data" if it is absent:
   - from the Sun: 8,920 visible; the brightest is Sirius
   - from Rigil Kentaurus: the Sun is at 0.46 (±0.02), within 1° of RA 219.9° + 180°, Dec +60.8° (in Cassiopeia); Toliman is brighter than -18
-- [ ] **Step 5:** Run `npm test`. Expected: pass. Commit.
+- [x] **Step 5:** Run `npm test`. Expected: pass. Commit.
 
 ### Task 3: Horizon and looking around
 
@@ -154,15 +154,15 @@ export function zoomView(v: View, wheelDelta: number): View;
 export function faceDirection(host: number, flipped: boolean, d: Vec3, v: View): { flipped: boolean; view: View };
 ```
 
-- [ ] **Step 1:** Write failing tests:
+- [x] **Step 1:** Write failing tests:
   - a frame is orthonormal and identical on repeated calls; different hosts give different `up`
   - flipping negates `up`, so every direction is above one of the two horizons
   - `toHorizon` returns altitude 90 for `up`, and azimuth 90 with altitude 0 for `east`
   - altitude stays within -10 to 90 and azimuth within 0 to 360 after large drags; fov stays within 20 to 100
   - `faceDirection` flips the horizon when the target is below it, and the result centres the target (±0.01°)
-- [ ] **Step 2:** Run `npm test`. Expected: the new tests fail.
-- [ ] **Step 3:** Implement. Derive `up` from a seeded hash of the host index, spread evenly over the sphere. Dragging keeps the sky under the pointer: degrees moved = pixels × fov / height.
-- [ ] **Step 4:** Run `npm test`. Expected: pass. Commit.
+- [x] **Step 2:** Run `npm test`. Expected: the new tests fail.
+- [x] **Step 3:** Implement. Derive `up` from a seeded hash of the host index, spread evenly over the sphere. Dragging keeps the sky under the pointer: degrees moved = pixels × fov / height.
+- [x] **Step 4:** Run `npm test`. Expected: pass. Commit.
 
 ### Task 4: Finding and describing stars
 
@@ -183,7 +183,7 @@ export function describe(c: Catalogue, host: number, i: number): {
 export function homeText(c: Catalogue, host: number): string;
 ```
 
-- [ ] **Step 1:** Write failing tests:
+- [x] **Step 1:** Write failing tests:
   - `search('  BETELgeuse ')` finds Betelgeuse first; exact match, then prefix, then substring; empty and unmatched queries return `[]`; "Sun" finds the Sun
   - every `SUGGESTED` name exists in the built catalogue and `canVisit` is true
   - each `Refusal` is returned for a matching fixture
@@ -191,9 +191,9 @@ export function homeText(c: Catalogue, host: number): string;
   - status is `Measured sky` within 10 pc of the Sun, and `Measured sky, incomplete: dim nearby stars are missing from this catalogue` beyond it
   - `notes` include the host's distance uncertainty (or "uncertainty not recorded"), and each non-zero omitted count
   - `homeText` from Betelgeuse says the Sun is too faint to see; from Sirius, that it is visible, with its magnitude; from the Sun, that you are home
-- [ ] **Step 2:** Run `npm test`. Expected: the new tests fail.
-- [ ] **Step 3:** Implement. The 10 pc limit is where Hipparcos (complete to about magnitude 7.3) stops catching every Sun-like neighbour.
-- [ ] **Step 4:** Run `npm test`. Expected: pass. Commit.
+- [x] **Step 2:** Run `npm test`. Expected: the new tests fail.
+- [x] **Step 3:** Implement. The 10 pc limit is where Hipparcos (complete to about magnitude 7.3) stops catching every Sun-like neighbour.
+- [x] **Step 4:** Run `npm test`. Expected: pass. Commit.
 
 ### Task 5: The sky on screen
 
@@ -210,7 +210,7 @@ export class SkyRenderer {
 }
 ```
 
-- [ ] **Step 1:** Write `tests/browser-check.ts`. It starts the app itself, drives Edge through playwright-core (`channel: 'msedge'`), saves screenshots to `test-output/` (git-ignored), always stops what it started, and asserts:
+- [x] **Step 1:** Write `tests/browser-check.ts`. It starts the app itself, drives Edge through playwright-core (`channel: 'msedge'`), saves screenshots to `test-output/` (git-ignored), always stops what it started, and asserts:
   - no console errors, and no requests to other hosts
   - the canvas has non-black pixels above the horizon
   - searching "sirius" and pressing Enter changes the place name to Sirius
@@ -220,14 +220,14 @@ export class SkyRenderer {
   - an unmatched search shows `No star found`
   - with `stars.bin` blocked, the page shows `The star catalogue could not be loaded`
   - with WebGL disabled, the page shows `This browser cannot draw the sky`
-- [ ] **Step 2:** Run `npm run check`. Expected: fails, no page.
-- [ ] **Step 3:** Implement the renderer. One `Points` object with a custom shader and additive blending; soft round falloff; faint stars' colours blended towards white (60% at magnitude 6.5, 0% at 1.5). The ground is opaque and near-black, with a very slightly lighter horizon line. Draw only when something changes. Account for display pixel ratio in size and picking.
-- [ ] **Step 4:** Implement the interface. Full-window sky. Top left: place name, search, suggestions, Surprise me. Bottom left: Face the Sun, Rotate horizon. Bottom right: status and simulated percentage, always visible. Details panel on click, with "Go to this star" or the reason it can't be visited. Dim, low-contrast-glare styling with readable text; every control works by keyboard, and arrow keys look around. An About panel holds data credits.
-- [ ] **Step 5:** Run `npm test`, `npm run build` and `npm run check` together. Expected: all pass.
-- [ ] **Step 6:** Look at the screenshots. From Earth, find Orion in its familiar shape, not mirrored. Check that stars are points, not discs, and that Alpha Centauri's companion is not screen-filling. Commit.
+- [x] **Step 2:** Run `npm run check`. Expected: fails, no page.
+- [x] **Step 3:** Implement the renderer. One `Points` object with a custom shader and additive blending; soft round falloff; faint stars' colours blended towards white (60% at magnitude 6.5, 0% at 1.5). The ground is opaque and near-black, with a very slightly lighter horizon line. Draw only when something changes. Account for display pixel ratio in size and picking.
+- [x] **Step 4:** Implement the interface. Full-window sky. Top left: place name, search, suggestions, Surprise me. Bottom left: Face the Sun, Rotate horizon. Bottom right: status and simulated percentage, always visible. Details panel on click, with "Go to this star" or the reason it can't be visited. Dim, low-contrast-glare styling with readable text; every control works by keyboard, and arrow keys look around. An About panel holds data credits.
+- [x] **Step 5:** Run `npm test`, `npm run build` and `npm run check` together. Expected: all pass.
+- [x] **Step 6:** Look at the screenshots. From Earth, find Orion in its familiar shape, not mirrored. Check that stars are points, not discs, and that Alpha Centauri's companion is not screen-filling. Commit.
 
 ### Task 6: Finish
 
-- [ ] **Step 1:** Complete `README.md`: what it is, how to run it (`npm install`, `npm run data`, `npm run dev`), known limits of stage 1, and credits.
-- [ ] **Step 2:** Update the design document with the approved rule changes above.
-- [ ] **Step 3:** From a fresh clone in a temporary folder, follow the README exactly. Expected: the app runs. Commit.
+- [x] **Step 1:** Complete `README.md`: what it is, how to run it (`npm install`, `npm run data`, `npm run dev`), known limits of stage 1, and credits.
+- [x] **Step 2:** Update the design document with the approved rule changes above.
+- [x] **Step 3:** From a fresh clone in a temporary folder, follow the README exactly. Expected: the app runs. Commit.

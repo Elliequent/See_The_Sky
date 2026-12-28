@@ -14,6 +14,13 @@ describe('search', () => {
   });
   test('forgives case and spaces', () => expect(search(real, '  BETELgeuse ')[0]).toBe(indexOf(real, 'Betelgeuse')));
   test('ignores repeated inner spaces', () => expect(search(real, 'rigil   kentaurus')[0]).toBe(indexOf(real, 'Rigil Kentaurus')));
+  test.each([
+    ['Alpha Centauri', 'Rigil Kentaurus'], ['alpha cen', 'Rigil Kentaurus'], ['Tau Ceti', '52 Ceti|Tau Ceti'], ['Epsilon Eridani', 'Ran'],
+    ['51 Pegasi', 'Helvetios'], ['Beta Pictoris', 'Beta Pictoris'], ['Delta Cephei', 'Delta Cephei'],
+    ['barnards star', "Barnard's Star"], ['HIP71683', 'Rigil Kentaurus'],
+  ])('finds %s', (query, name) => {
+    expect(name.split('|')).toContain(real.names[search(real, query)[0]]?.name);
+  });
   test('finds the Sun by its everyday name', () => expect(search(real, 'Sun')[0]).toBe(0));
   test('returns nothing for empty or unknown names', () => {
     expect(search(real, '   ')).toEqual([]);
@@ -59,6 +66,20 @@ describe('what the screen says', () => {
     expect(d.fromHere).toBe('8.6 light-years');
     expect(d.magnitude).toBe('-1.4');
     expect(d.source).toContain('measured');
+  });
+  test('says when a distance is poor, and what that means here', () => {
+    const c = makeCatalogue({ pos: [5, 0, 0] }, { pos: [9, 0, 0], error: 1.99 }, { pos: [9, 1, 0], error: Infinity }, { pos: [9, 2, 0], error: NaN });
+    expect(describeStar(c, 1, 2).source).toMatch(/uncertain by about 199%.*approximate/);
+    expect(describeStar(c, 1, 3).source).toMatch(/very uncertain.*approximate/);
+    expect(describeStar(c, 1, 4).source).toMatch(/uncertainty is not recorded/);
+    expect(describeStar(c, 0, 2).source).toMatch(/199%/);
+    expect(describeStar(c, 0, 2).source).not.toMatch(/approximate/);
+    expect(status(c, 1).notes.join(' ')).toContain('2 stars here have poorly known distances');
+    expect(status(c, 0).notes).toEqual([]);
+  });
+  test('a nearby pair is never shown as 0.0 light-years', () => {
+    const c = makeCatalogue({ pos: [5, 0, 0] }, { pos: [5.01, 0, 0] });
+    expect(describeStar(c, 1, 2).fromHere).toBe('2,063 times the Earth–Sun distance');
   });
   test('close companions are not zero light-years away', () => {
     const d = describeStar(real, indexOf(real, 'Rigil Kentaurus'), indexOf(real, 'Toliman'));
