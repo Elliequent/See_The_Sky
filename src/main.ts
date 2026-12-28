@@ -1,3 +1,6 @@
+import '@fontsource-variable/instrument-sans';
+import './style.css';
+import { accentFor } from './accent.ts';
 import { decode } from './catalogue.ts';
 import type { Catalogue } from './catalogue.ts';
 import { SUGGESTED, canVisit, describe, homeText, search, statusText, surprise } from './explore.ts';
@@ -26,9 +29,6 @@ function fail(text: string) {
 
 canvas.addEventListener('webglcontextlost', () => fail('The sky has stopped drawing.\nWaiting for your graphics to recover…'));
 canvas.addEventListener('webglcontextrestored', () => ($('failure').hidden = true));
-new ResizeObserver(() => {
-  document.documentElement.style.setProperty('--footer-height', `${document.querySelector('footer')!.offsetHeight}px`);
-}).observe(document.querySelector('footer')!);
 
 async function loadCatalogue(): Promise<Catalogue> {
   const get = async (file: string) => {
@@ -46,7 +46,7 @@ async function loadCatalogue(): Promise<Catalogue> {
 function start(c: Catalogue, renderer: SkyRenderer) {
   let host = 0;
   let flipped = false;
-  let view: View = { azimuth: 0, altitude: 32, fov: 70 };
+  let view: View = { azimuth: 0, altitude: 21, fov: 70 };
   let sky: Sky = computeSky(c, host);
   let selected: number | null = null;
 
@@ -58,10 +58,37 @@ function start(c: Catalogue, renderer: SkyRenderer) {
     return [d[0] / length, d[1] / length, d[2] / length];
   };
 
+  const title = (i: number) => (i === 0 ? 'The Sun' : c.names[i].name);
+
   function placeMarker() {
     const at = selected === null ? null : renderer.project(directionTo(selected));
     $('marker').hidden = !at;
-    if (at) $('marker').style.translate = `${at.x}px ${at.y}px`;
+    $('details').hidden = !at;
+    if (!at) return;
+    $('marker').style.translate = `${at.x}px ${at.y}px`;
+    placeDetails(at);
+  }
+
+  /** Puts the details beside the star, clear of the name, the dock and the honesty line. */
+  function placeDetails(at: { x: number; y: number }) {
+    const gap = 12;
+    const panel = $('details');
+    const { offsetWidth: w, offsetHeight: h } = panel;
+    const right = at.x + 34 + w + gap <= innerWidth;
+    const left = at.x - 34 - w >= gap;
+    const x = right ? at.x + 34 : left ? at.x - 34 - w : Math.max(gap, Math.min(at.x - w / 2, innerWidth - w - gap));
+    let top = gap;
+    let bottom = innerHeight - gap;
+    for (const id of ['truth', 'place', 'where', 'dock']) {
+      const box = (document.getElementById(id) ?? document.querySelector(`.${id}`))!.getBoundingClientRect();
+      if (box.right + gap <= x || box.left >= x + w + gap) continue;
+      if (id === 'truth') top = Math.max(top, box.bottom + gap);
+      else bottom = Math.min(bottom, box.top - gap);
+    }
+    // Without room at either side, go below the star, or above it.
+    const beside = right || left ? at.y - 18 : at.y + 24 + h <= bottom ? at.y + 24 : at.y - 24 - h;
+    const y = Math.max(top, Math.min(beside, bottom - h));
+    panel.style.translate = `${x}px ${y}px`;
   }
 
   function look(next: View) {
@@ -72,13 +99,13 @@ function start(c: Catalogue, renderer: SkyRenderer) {
 
   function select(i: number | null) {
     selected = i;
-    $('details').hidden = i === null;
     if (i !== null) {
       const d = describe(c, host, i);
-      $('d-name').textContent = d.name;
-      $('d-here').textContent = d.fromHere;
-      $('d-earth').textContent = d.fromEarth;
-      $('d-mag').textContent = d.magnitude;
+      const known = d.fromHere !== 'unknown';
+      $('d-name').textContent = title(i);
+      $('d-here').textContent = known ? `${d.fromHere} away` : 'Distance unknown';
+      $('d-earth').textContent = known && i !== 0 && host !== 0 ? `${d.fromEarth} from Earth` : '';
+      $('d-note').textContent = i === 0 ? homeText(c, host) : `Magnitude ${d.magnitude}`;
       $('d-source').textContent = d.source;
       const allowed = canVisit(c, i);
       $('go').hidden = allowed !== true;
@@ -96,16 +123,19 @@ function start(c: Catalogue, renderer: SkyRenderer) {
   function visit(i: number) {
     const allowed = canVisit(c, i);
     if (allowed !== true) {
-      $('message').textContent = `${c.names[i].name} ${REFUSALS[allowed]}`;
+      $('message').textContent = `${title(i)} ${REFUSALS[allowed]}`;
       return;
     }
     host = i;
     sky = computeSky(c, host);
     $('message').textContent = '';
-    $('place').textContent = c.names[i].name;
+    $('place').textContent = title(i);
+    $('distance').textContent = i === 0 ? 'The sky from Earth' : `${describe(c, 0, i).fromEarth} from Earth`;
+    document.documentElement.style.setProperty('--star', accentFor(c.colourIndex[i]));
     const text = statusText(c, sky);
     $('status').textContent = text.status;
     $('simulated').textContent = text.simulated;
+    $('more').hidden = text.notes.length === 0;
     $('notes').replaceChildren(...text.notes.map((note) => {
       const li = document.createElement('li');
       li.textContent = note;
@@ -151,6 +181,7 @@ function start(c: Catalogue, renderer: SkyRenderer) {
     look(zoomView(view, e.deltaMode === 1 ? e.deltaY * 30 : e.deltaY));
   }, { passive: false });
   addEventListener('resize', () => requestAnimationFrame(placeMarker));
+  $('more').addEventListener('toggle', placeMarker);
 
   addEventListener('keydown', (e) => {
     if (e.target === input || $<HTMLDialogElement>('about').open || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -201,7 +232,7 @@ function start(c: Catalogue, renderer: SkyRenderer) {
       option.setAttribute('role', 'option');
       const distance = document.createElement('small');
       distance.textContent = i === 0 ? 'home' : describe(c, 0, i).fromEarth;
-      option.append(c.names[i].name, distance);
+      option.append(title(i), distance);
       // Before the input loses focus, which would close the list.
       option.addEventListener('pointerdown', (e) => {
         e.preventDefault();
@@ -237,18 +268,21 @@ function start(c: Catalogue, renderer: SkyRenderer) {
   $('rotate').addEventListener('click', () => setHorizon(!flipped));
   $('about-open').addEventListener('click', () => $<HTMLDialogElement>('about').showModal());
   $('home').addEventListener('click', () => {
-    $('message').textContent = homeText(c, host);
-    if (host === 0) return;
+    if (host === 0) {
+      $('message').textContent = homeText(c, host);
+      return;
+    }
     const faced = faceDirection(host, flipped, directionTo(0), view);
     if (faced.flipped !== flipped) setHorizon(faced.flipped);
-    look(faced.view);
+    // On a phone, aim a little low, which leaves room for the details under the Sun.
+    look(innerWidth <= 760 ? { ...faced.view, altitude: Math.max(-10, faced.view.altitude - 18) } : faced.view);
     select(0);
   });
 
   look(view);
   visit(0);
   $('label').hidden = false;
-  for (const controls of document.querySelectorAll<HTMLElement>('header, nav')) controls.inert = false;
+  for (const controls of document.querySelectorAll<HTMLElement>('.dock')) controls.inert = false;
   requestAnimationFrame(() => requestAnimationFrame(() => (document.body.dataset.ready = '')));
 }
 

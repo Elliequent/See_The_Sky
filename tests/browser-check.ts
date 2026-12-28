@@ -73,7 +73,7 @@ async function mainFlow() {
   await page.getByRole('button', { name: 'Face the Sun' }).click();
   await page.getByText(/The Sun is visible from here/).waitFor();
   await page.mouse.click(640, 400);
-  await page.locator('#details').getByRole('heading', { name: 'Sol' }).waitFor();
+  await page.locator('#details').getByRole('heading', { name: 'The Sun' }).waitFor();
   await snap(page, 'sirius-sun');
 
   await page.getByRole('combobox').fill('zzzzz');
@@ -145,9 +145,43 @@ async function phone() {
   await page.getByRole('button', { name: 'Face the Sun' }).click();
   await page.locator('#details').waitFor();
   await snap(page, 'phone-details');
-  const [panel, footer, header] = await Promise.all(['#details', 'footer', 'header'].map((s) => page.locator(s).boundingBox()));
-  assert.ok(panel!.y + panel!.height <= footer!.y, 'the details must not cover the status lines');
-  assert.ok(header!.y + header!.height <= panel!.y, 'the details must not cover the search');
+  assert.deepEqual(problems, []);
+}
+
+/** The colour of the interface comes from the star, and nothing overlaps, even with long names on small screens. */
+async function starlight() {
+  const { page, problems } = await open();
+  await ready(page);
+  const accent = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--star'));
+  await visit(page, 'Betelgeuse');
+  const orange = await accent();
+  await visit(page, 'Rigel');
+  assert.notEqual(orange, await accent(), 'the accent should follow the star');
+  assert.ok(await page.evaluate(() => document.fonts.check('16px "Instrument Sans Variable"', 'Betelgeuse')), 'the font should load from the site');
+
+  const parts = ['#place', '.dock', '#details', '#truth', '#marker'];
+  for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 780 }, { width: 360, height: 640 }]) {
+    await page.setViewportSize(size);
+    for (const name of ['Zubeneschamali', 'Ras Elased Australis', 'Betelgeuse']) {
+      await visit(page, name);
+      await page.getByRole('button', { name: 'Face the Sun' }).click();
+      await page.locator('#details').waitFor();
+      const where = `${name} at ${size.width}x${size.height}`;
+      const boxes = await Promise.all(parts.map((p) => page.locator(p).boundingBox()));
+      boxes.forEach((a, i) => {
+        assert.ok(a!.x >= 0 && a!.y >= 0 && a!.x + a!.width <= size.width + 0.5 && a!.y + a!.height <= size.height + 0.5, `${parts[i]} should stay on screen: ${where}`);
+        boxes.slice(i + 1).forEach((b, j) => {
+          const apart = a!.x + a!.width <= b!.x || b!.x + b!.width <= a!.x || a!.y + a!.height <= b!.y || b!.y + b!.height <= a!.y;
+          assert.ok(apart, `${parts[i]} and ${parts[i + 1 + j]} should not overlap: ${where}`);
+        });
+      });
+    }
+    await snap(page, `starlight-${size.width}`);
+  }
+  await page.getByRole('combobox').focus();
+  const list = await page.locator('#results').boundingBox();
+  assert.ok(list!.y >= 0, 'the whole list of stars should fit on a small screen');
+  await snap(page, 'starlight-search');
   assert.deepEqual(problems, []);
 }
 
@@ -176,11 +210,11 @@ async function slowLoad() {
     await r.continue();
   }));
   await page.getByText('Loading stars').waitFor();
-  assert.ok(await page.locator('header').evaluate((e) => (e as HTMLElement).inert), 'controls should wait for the stars');
+  assert.ok(await page.locator('.dock').evaluate((e) => (e as HTMLElement).inert), 'controls should wait for the stars');
   release();
   await ready(page);
-  assert.equal(await place(page), 'Sol');
-  assert.ok(!(await page.locator('header').evaluate((e) => (e as HTMLElement).inert)));
+  assert.equal(await place(page), 'The Sun');
+  assert.ok(!(await page.locator('.dock').evaluate((e) => (e as HTMLElement).inert)));
 }
 
 /** Right-clicks and two-finger pinches must not select a star. */
@@ -237,7 +271,7 @@ try {
   hostedSite = await preview({ ...site, base: '/See_The_Sky/', preview: { port: 5198, host: '127.0.0.1' } });
   hostedBase = hostedSite.resolvedUrls!.local[0];
   browser = await chromium.launch({ channel: 'msedge', args: ['--enable-unsafe-swiftshader'] });
-  const checks = { mainFlow, phone, graphicsReset, slowLoad, strayClicks, hosted, missingData, noGraphics };
+  const checks = { mainFlow, starlight, phone, graphicsReset, slowLoad, strayClicks, hosted, missingData, noGraphics };
   const results = await Promise.allSettled(Object.values(checks).map((check) => check()));
   results.forEach((r, i) => {
     console.log(`${r.status === 'fulfilled' ? 'PASS' : 'FAIL'} ${Object.keys(checks)[i]}`);
