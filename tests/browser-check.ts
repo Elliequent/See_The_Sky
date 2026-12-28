@@ -44,9 +44,11 @@ async function litPixels(page: Page, shot: Buffer) {
   }, shot.toString('base64'));
 }
 const snap = (page: Page, name: string) => page.screenshot({ path: join(OUT, `${name}.png`) });
+const arrived = (page: Page) => page.waitForSelector('body:not([data-travelling])');
 const visit = async (page: Page, name: string) => {
   await page.getByRole('combobox').fill(name);
   await page.keyboard.press('Enter');
+  await arrived(page);
 };
 const place = (page: Page) => page.locator('#place').textContent();
 
@@ -90,6 +92,7 @@ async function mainFlow() {
   await visit(page, 'Betelgeuse');
   await page.getByText(/incomplete: dim nearby stars/).waitFor();
   await page.getByRole('button', { name: 'Surprise me' }).click();
+  await arrived(page);
   assert.notEqual(await place(page), 'Betelgeuse');
   const still = await snap(page, 'surprise');
   await page.keyboard.press('ArrowLeft');
@@ -105,20 +108,22 @@ async function glare(page: Page) {
   const lit = await page.evaluate(async () => {
     const load = (path: string) => import(/* @vite-ignore */ path);
     const { SkyRenderer } = await load('/src/render.ts');
-    const { decode } = await load('/src/catalogue.ts');
+    const { StarStore } = await load('/src/loader.ts');
     const { computeSky } = await load('/src/sky.ts');
     const { faceDirection, frameFor } = await load('/src/observer.ts');
-    const c = decode(await (await fetch('/data/stars.bin')).arrayBuffer(), await (await fetch('/data/names.json')).json());
+    const store = new StarStore('/data/');
+    await store.start();
+    const c = store.named;
     const find = (name: string) => c.names.findIndex((n: { name: string }) => n.name === name);
     const host = find('Rigil Kentaurus');
-    const sky = computeSky(c, host);
-    const k = sky.index.indexOf(find('Toliman'));
+    const sky = computeSky([c], { source: 'named', row: host }, store.dust);
+    const k = sky.row.indexOf(find('Toliman'));
     const faced = faceDirection(host, false, [...sky.dir.slice(k * 3, k * 3 + 3)], { azimuth: 0, altitude: 0, fov: 70 });
     const canvas = document.createElement('canvas');
     canvas.style.cssText = 'position:fixed;top:0;left:0;width:800px;height:600px;z-index:99';
     document.body.append(canvas);
     const r = new SkyRenderer(canvas);
-    r.setSky(c, sky, frameFor(host, faced.flipped));
+    r.setSky(sky, frameFor(host, faced.flipped));
     r.setView(faced.view);
     return new Promise<number>((done) => requestAnimationFrame(() => {
       const copy = new OffscreenCanvas(canvas.width, canvas.height).getContext('2d')!;
@@ -234,6 +239,78 @@ async function strayClicks() {
   assert.ok(await page.locator('#details').isHidden(), 'a two-finger tap should not select');
 }
 
+/** Stars arrive as places need them. A new sky appears only when it is complete. */
+async function travelling() {
+  const { page, problems } = await open();
+  let bytes = 0;
+  page.on('response', async (r) => (bytes += (await r.body().catch(() => Buffer.alloc(0))).length));
+  await page.reload();
+  await ready(page);
+  const started = Date.now();
+  await visit(page, 'Deneb');
+  assert.equal(await place(page), 'Deneb');
+  assert.ok(Date.now() - started < 3000, `arriving took ${Date.now() - started} ms`);
+  await page.waitForTimeout(300);
+  console.log(`     first visit: ${(bytes / 1e6).toFixed(1)} MB`);
+  assert.ok(bytes > 1e6 && bytes < 20e6, `a visit should need under 20 MB, not ${bytes}`);
+
+  // Click about until something without a name turns up.
+  let found = false;
+  for (let k = 0; k < 400 && !found; k++) {
+    await page.mouse.click(300 + (k % 25) * 28, 60 + Math.floor(k / 25) * 28);
+    found = (await page.locator('#d-name').textContent()) === 'Unnamed star' && await page.locator('#details').isVisible();
+    if (found && await page.locator('#go').isHidden()) found = false;
+  }
+  assert.ok(found, 'some stars should have no name');
+  await page.locator('#d-number').getByText(/^Gaia DR4 \d{10,}$/).waitFor();
+  await snap(page, 'unnamed');
+  await page.getByRole('button', { name: 'Go to this star' }).click();
+  await arrived(page);
+  assert.equal(await place(page), 'Unnamed star');
+  await page.locator('#number').getByText(/^Gaia DR4 \d{10,}$/).waitFor();
+  await snap(page, 'unnamed-visit');
+  assert.deepEqual(problems, []);
+}
+
+async function changedMind() {
+  const { page } = await open();
+  await ready(page);
+  let release = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  let holding = true;
+  await page.route('**/blocks/**', async (r) => {
+    if (holding) await held;
+    await r.continue().catch(() => {});
+  });
+  await page.getByRole('combobox').fill('Deneb');
+  await page.keyboard.press('Enter');
+  await page.getByText('Travelling to Deneb').waitFor();
+  assert.equal(await place(page), 'The Sun', 'the old sky stays until the new one is complete');
+  await snap(page, 'travelling');
+  holding = false;
+  await visit(page, 'Betelgeuse');
+  release();
+  await page.waitForTimeout(500);
+  assert.equal(await place(page), 'Betelgeuse', 'the second choice wins');
+}
+
+async function brokenTrip() {
+  const { page } = await open();
+  await ready(page);
+  const sky = await litPixels(page, await snap(page, 'broken-before'));
+  await page.route('**/blocks/**', (r) => r.abort());
+  await visit(page, 'Deneb');
+  await page.getByText('could not be loaded, so you are still where you were').waitFor();
+  assert.equal(await place(page), 'The Sun');
+  await page.waitForTimeout(600);
+  assert.equal(await litPixels(page, await snap(page, 'broken-trip')), sky, 'the old sky should be untouched');
+  await page.unroute('**/blocks/**');
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await arrived(page);
+  assert.equal(await place(page), 'Deneb');
+  assert.ok(await page.getByRole('button', { name: 'Try again' }).isHidden());
+}
+
 /** The built site, served from a sub-folder as a web host might. */
 async function hosted() {
   const { page, problems } = await open(undefined, undefined, hostedBase);
@@ -271,7 +348,7 @@ try {
   hostedSite = await preview({ ...site, base: '/See_The_Sky/', preview: { port: 5198, host: '127.0.0.1' } });
   hostedBase = hostedSite.resolvedUrls!.local[0];
   browser = await chromium.launch({ channel: 'msedge', args: ['--enable-unsafe-swiftshader'] });
-  const checks = { mainFlow, starlight, phone, graphicsReset, slowLoad, strayClicks, hosted, missingData, noGraphics };
+  const checks = { mainFlow, starlight, phone, graphicsReset, slowLoad, strayClicks, travelling, changedMind, brokenTrip, hosted, missingData, noGraphics };
   const results = await Promise.allSettled(Object.values(checks).map((check) => check()));
   results.forEach((r, i) => {
     console.log(`${r.status === 'fulfilled' ? 'PASS' : 'FAIL'} ${Object.keys(checks)[i]}`);

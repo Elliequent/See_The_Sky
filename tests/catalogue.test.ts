@@ -44,7 +44,7 @@ describe('a real download missing only its tail', () => {
 describe('file format', () => {
   const names = [{ name: 'Sol', aliases: ['Sun'] }, { name: 'B', aliases: [] }];
   const cat = {
-    count: 2, x: new Float64Array([0, 1.000001]), y: new Float64Array([0, 2]), z: new Float64Array([0, -3]),
+    id: 'named', count: 2, x: new Float64Array([0, 1.000001]), y: new Float64Array([0, 2]), z: new Float64Array([0, -3]),
     absMag: new Float32Array([4.85, 1]), colourIndex: new Float32Array([0.656, NaN]),
     distError: new Float32Array([0, NaN]), flags: new Uint8Array([0, NO_DISTANCE]),
   };

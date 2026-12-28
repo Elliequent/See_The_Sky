@@ -1,6 +1,7 @@
-import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { gzipSync } from 'node:zlib';
 import { dimming, encodeDust } from '../src/dust.ts';
 import type { Dust } from '../src/dust.ts';
 import type { Vec3 } from '../src/observer.ts';
@@ -18,6 +19,11 @@ const DISTANCES_START = 3_246_402_240 + 2880;
 
 const CHUNK = 32; // shells in each downloaded piece
 const DUST_RAW = join(RAW_DIR, 'dust');
+/** The whole file, if someone downloaded it by hand. */
+const WHOLE = join(RAW_DIR, 'mean_and_std_healpix.fits');
+const WHOLE_BYTES = 3_252_715_200;
+/** Zenodo's robots.txt asks automatic downloads to wait this long between requests. */
+const PAUSE = 10_000;
 const OUT = join(import.meta.dirname, '../public/data/dust.bin');
 
 const SIZE: Vec3 = [250, 250, 80];
@@ -26,20 +32,37 @@ const SAMPLES = 2; // along each axis of a cell
 /** The map's unit (Zhang, Green and Rix 2023) to magnitudes of dimming in V. */
 const TO_V = 2.8;
 
+let refused = false;
+
 async function fetchPart(name: string, start: number, bytes: number) {
   const path = join(DUST_RAW, name);
   if ((await stat(path).catch(() => null))?.size === bytes) return;
+  const whole = (await stat(WHOLE).catch(() => null))?.size;
+  if (whole !== undefined) {
+    if (whole !== WHOLE_BYTES) throw new Error(`${WHOLE} is not complete. Download it again, or delete it.`);
+    const file = await open(WHOLE);
+    const { buffer } = await file.read(new Uint8Array(bytes), 0, bytes, start).finally(() => file.close());
+    await writeFile(path, buffer);
+    return;
+  }
   for (let attempt = 1; ; attempt++) {
     try {
       const r = await fetch(URL, { headers: { range: `bytes=${start}-${start + bytes - 1}` }, signal: AbortSignal.timeout(600_000) });
+      if (r.status === 403 || r.status === 429) {
+        await r.body?.cancel();
+        refused = true;
+        throw new Error(`Zenodo is refusing automatic downloads for now (${r.status}). Try again later, or download\n${URL}\nin a browser and save it as ${WHOLE}`);
+      }
       if (r.status !== 206) throw new Error(`the server answered ${r.status}`);
       const data = new Uint8Array(await r.arrayBuffer());
       if (data.length !== bytes) throw new Error('the download was cut short');
       await writeFile(`${path}.part`, data);
       await rename(`${path}.part`, path);
       console.log(`Dust: ${name}`);
+      await new Promise((r) => setTimeout(r, PAUSE));
       return;
     } catch (error) {
+      if (refused) throw error;
       if (attempt === 5) throw new Error(`Dust ${name}: ${error instanceof Error ? error.message : error}`);
       await new Promise((r) => setTimeout(r, attempt * 20_000));
     }
@@ -54,9 +77,7 @@ async function download() {
   for (let k = 0; k * CHUNK < SHELLS; k++) {
     jobs.push(() => fetchPart(`shells-${k}.bin`, MAP_START + k * CHUNK * SHELL_BYTES, chunkSize(k) * SHELL_BYTES));
   }
-  await Promise.all(Array.from({ length: 4 }, async () => {
-    for (let job = jobs.shift(); job; job = jobs.shift()) await job();
-  }));
+  for (const job of jobs) await job();
 }
 
 /** Reads the FITS files' big-endian numbers. */
@@ -131,6 +152,6 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const dust = await build();
   check(dust);
   await mkdir(join(OUT, '..'), { recursive: true });
-  await writeFile(OUT, new Uint8Array(encodeDust(dust)));
+  await writeFile(OUT, gzipSync(new Uint8Array(encodeDust(dust))));
   console.log(`Dust grid written: ${((dust.values.length + 24) / 1e6).toFixed(1)} MB`);
 }

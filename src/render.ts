@@ -2,7 +2,6 @@ import {
   AdditiveBlending, BackSide, BufferAttribute, BufferGeometry, Color, Mesh, PerspectiveCamera, Points, Scene,
   ShaderMaterial, SphereGeometry, Vector3, WebGLRenderer,
 } from 'three';
-import type { Catalogue } from './catalogue.ts';
 import type { Frame, Vec3, View } from './observer.ts';
 import { starColour, starLook } from './sky.ts';
 import type { Sky } from './sky.ts';
@@ -92,7 +91,7 @@ export class SkyRenderer {
     this.resize();
   }
 
-  setSky(c: Catalogue, sky: Sky, frame: Frame): void {
+  setSky(sky: Sky, frame: Frame): void {
     this.sky = sky;
     this.frame = frame;
     const position = new Float32Array(sky.count * 3);
@@ -105,7 +104,7 @@ export class SkyRenderer {
       ({ size: size[k], alpha: alpha[k] } = starLook(mag));
       // The eye sees little colour in faint stars.
       const pale = 0.6 * Math.min(1, Math.max(0, (mag - 1.5) / 5));
-      starColour(c.colourIndex[sky.index[k]]).forEach((v, j) => {
+      starColour(sky.colourIndex[k]).forEach((v, j) => {
         const shown = v ** (1 / 2.2);
         tint[k * 3 + j] = shown + (1 - shown) * pale;
       });
@@ -137,10 +136,10 @@ export class SkyRenderer {
     return { x: ((p.x + 1) / 2) * this.canvas.clientWidth, y: ((1 - p.y) / 2) * this.canvas.clientHeight };
   }
 
-  /** The nearest visible star to a point on the canvas, as a catalogue index. */
+  /** The nearest visible star to a point on the canvas, as its place in the sky's lists. */
   pick(px: number, py: number): number | null {
     if (!this.sky) return null;
-    const { count, dir, index } = this.sky;
+    const { count, dir } = this.sky;
     let best: number | null = null;
     let nearest = PICK_RADIUS;
     for (let k = 0; k < count; k++) {
@@ -149,7 +148,7 @@ export class SkyRenderer {
       const away = Math.hypot(p.x - px, p.y - py);
       if (away <= nearest) {
         nearest = away;
-        best = index[k];
+        best = k;
       }
     }
     return best;

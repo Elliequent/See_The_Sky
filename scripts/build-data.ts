@@ -1,6 +1,6 @@
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { gunzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { TIERS, encodeBlock, keyOf, tierOf } from '../src/blocks.ts';
 import type { Tier } from '../src/blocks.ts';
 import { NO_DISTANCE, encode } from '../src/catalogue.ts';
@@ -9,7 +9,7 @@ import { decodeDust, dimming } from '../src/dust.ts';
 import type { Dust } from '../src/dust.ts';
 import { SUGGESTED } from '../src/explore.ts';
 import type { Vec3 } from '../src/observer.ts';
-import { MAG_LIMIT, apparentMag } from '../src/sky.ts';
+import { MAG_LIMIT, REDDENING, apparentMag } from '../src/sky.ts';
 import { buildCatalogue } from './build-catalogue.ts';
 import { RAW_DIR, SOURCES } from './fetch-data.ts';
 import { BRIGHT_FILE, GAIA_DIR, isComplete, validateSlice } from './fetch-gaia.ts';
@@ -20,8 +20,6 @@ const OUT_DIR = join(import.meta.dirname, '../public/data');
 /** For trying the build while the download is still running. Skips the checks on totals. */
 const PARTIAL = process.argv.includes('--partial');
 const SUN: Vec3 = [0, 0, 0];
-/** Reddening: dimming in V divided by this is the change in B-V. */
-const RV = 3.1;
 
 function requireThat(ok: boolean, message: string) {
   if (!ok) throw new Error(message);
@@ -83,7 +81,7 @@ function removeDust(c: Catalogue, dust: Dust) {
     if (c.flags[i] & NO_DISTANCE) continue;
     const lost = dimming(dust, SUN, [c.x[i], c.y[i], c.z[i]]);
     c.absMag[i] -= lost;
-    c.colourIndex[i] -= lost / RV;
+    c.colourIndex[i] -= lost / REDDENING;
   }
 }
 
@@ -107,7 +105,7 @@ async function writeBlocks(g: GaiaStars, used: Set<number>, dust: Dust, dir: str
     const p: Vec3 = [x[i], y[i], z[i]];
     const lost = dimming(dust, SUN, p);
     absMag[i] = apparentMag(g.v[i], 100 / d) - lost; // 100/d turns the distance formula round
-    bv[i] = g.bv[i] - lost / RV;
+    bv[i] = g.bv[i] - lost / REDDENING;
     if (g.v[i] <= MAG_LIMIT) fromEarth.push(i);
     const tier = tierOf(absMag[i]);
     const path = `${tier}/${keyOf(tier, p)}`;
@@ -165,8 +163,9 @@ const [hyg, hip2] = await Promise.all(SOURCES.map(async ({ file, validate }) => 
   validate(text);
   return text;
 }));
-const dustBytes = new Uint8Array(await readFile(join(OUT_DIR, 'dust.bin')));
+const dustBytes = gunzipSync(await readFile(join(OUT_DIR, 'dust.bin')));
 const dust = decodeDust(dustBytes.buffer.slice(dustBytes.byteOffset, dustBytes.byteOffset + dustBytes.length) as ArrayBuffer);
+requireThat(PARTIAL || dust.values.some((v) => v > 0), 'The dust grid is empty. Run npm run data:dust.');
 const { sky, ...named } = buildCatalogue(hyg, hip2);
 const gaia = await readGaia();
 step(`read ${gaia.count.toLocaleString('en')} Gaia stars`);
@@ -199,7 +198,8 @@ if (!PARTIAL) {
 }
 
 await writeFile(join(OUT_DIR, 'stars.bin'), new Uint8Array(encode(named)));
-await writeFile(join(OUT_DIR, 'names.json'), JSON.stringify(named.names));
+await writeFile(join(OUT_DIR, 'names.bin'), gzipSync(JSON.stringify(named.names)));
+await rm(join(OUT_DIR, 'names.json'), { force: true });
 await rm(join(OUT_DIR, 'blocks'), { recursive: true, force: true });
 await rename(staging, join(OUT_DIR, 'blocks'));
 step('done');

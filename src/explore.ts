@@ -1,12 +1,16 @@
 import { NO_DISTANCE } from './catalogue.ts';
-import type { Catalogue } from './catalogue.ts';
-import { MAG_LIMIT, apparentMag } from './sky.ts';
+import type { Catalogue, StarRef, StarSet } from './catalogue.ts';
+import { dimming } from './dust.ts';
+import type { Dust } from './dust.ts';
+import type { Vec3 } from './observer.ts';
+import { MAG_LIMIT, apparentMag, isSun } from './sky.ts';
 import type { Sky } from './sky.ts';
 
 export const LY_PER_PC = 3.26156;
 const AU_PER_PC = 206_265;
 const EDGE_PC = 1000;
-const MAX_ERROR = 0.2;
+/** Rounded as the star files round it, so that exactly 20% still counts. */
+const MAX_ERROR = Math.fround(0.2);
 /** Beyond this the catalogue starts to miss dim stars near the host. */
 const COMPLETE_PC = 10;
 
@@ -16,21 +20,52 @@ export const SUGGESTED = [
 
 export type Refusal = 'too-far' | 'too-uncertain' | 'no-distance';
 
-function distancePc(c: Catalogue, a: number, b: number): number {
-  return Math.hypot(c.x[a] - c.x[b], c.y[a] - c.y[b], c.z[a] - c.z[b]);
+/** One star, wherever it is filed. */
+export interface Star extends StarRef {
+  /** Null for the millions of stars known only by a number. */
+  name: string | null;
+  /** Parsecs from the Sun, or only a direction if the distance is unknown. */
+  pos: Vec3;
+  hasDistance: boolean;
+  /** True brightness, or brightness from Earth if the distance is unknown. */
+  absMag: number;
+  colourIndex: number;
+  distError: number;
 }
 
-const hasDistance = (c: Catalogue, i: number) => (c.flags[i] & NO_DISTANCE) === 0;
+export function starAt(set: StarSet, row: number): Star {
+  return {
+    source: set.id,
+    row,
+    name: set.names?.[row].name ?? null,
+    pos: [set.x[row], set.y[row], set.z[row]],
+    hasDistance: !set.flags || (set.flags[row] & NO_DISTANCE) === 0,
+    absMag: set.absMag[row],
+    colourIndex: set.colourIndex[row],
+    distError: set.distError[row],
+  };
+}
 
-export function canVisit(c: Catalogue, i: number): true | Refusal {
-  if (!hasDistance(c, i)) return 'no-distance';
-  if (distancePc(c, 0, i) > EDGE_PC) return 'too-far';
-  if (c.distError[i] > MAX_ERROR) return 'too-uncertain';
+/** A number that is always the same for the same star, which settles how its horizon lies. */
+export function seedOf({ source, row }: StarRef): number {
+  if (source === 'named') return row;
+  let h = row;
+  for (const ch of source) h = (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0;
+  return h;
+}
+
+const fromSun = (s: Star) => Math.hypot(...s.pos);
+const between = (a: Star, b: Star) => Math.hypot(a.pos[0] - b.pos[0], a.pos[1] - b.pos[1], a.pos[2] - b.pos[2]);
+
+export function canVisit(s: Star): true | Refusal {
+  if (!s.hasDistance) return 'no-distance';
+  if (fromSun(s) > EDGE_PC) return 'too-far';
+  if (s.distError > MAX_ERROR) return 'too-uncertain';
   return true;
 }
 
-function magnitudeFrom(c: Catalogue, host: number, i: number): number {
-  return hasDistance(c, i) ? apparentMag(c.absMag[i], distancePc(c, host, i)) : c.absMag[i];
+function magnitudeFrom(host: Star, s: Star, dust: Dust): number {
+  return s.hasDistance ? apparentMag(s.absMag, between(host, s)) + dimming(dust, host.pos, s.pos) : s.absMag;
 }
 
 /** Ignores case, accents, spaces, hyphens and apostrophes. */
@@ -38,7 +73,7 @@ function simplify(text: string): string {
   return text.toLowerCase().normalize('NFD').replace(/[\s'’\-\u0300-\u036f]/g, '');
 }
 
-export function search(c: Catalogue, query: string, limit = 8): number[] {
+export function search(c: Catalogue, dust: Dust, query: string, limit = 8): number[] {
   const wanted = simplify(query);
   if (!wanted) return [];
   const found: { i: number; rank: number }[] = [];
@@ -53,7 +88,8 @@ export function search(c: Catalogue, query: string, limit = 8): number[] {
     if (rank < 3) found.push({ i, rank });
   });
   // Equal matches: the star that is brighter from Earth comes first.
-  const brightness = (i: number) => (i === 0 ? -Infinity : magnitudeFrom(c, 0, i));
+  const sun = starAt(c, 0);
+  const brightness = (i: number) => (i === 0 ? -Infinity : magnitudeFrom(sun, starAt(c, i), dust));
   return found
     .map((f) => ({ ...f, mag: brightness(f.i) }))
     .sort((a, b) => a.rank - b.rank || a.mag - b.mag || a.i - b.i)
@@ -65,22 +101,22 @@ export function surprise(c: Catalogue, random: () => number): number {
   const start = Math.floor(random() * c.count);
   for (let k = 0; k < c.count; k++) {
     const i = (start + k) % c.count;
-    if (canVisit(c, i) === true) return i;
+    if (canVisit(starAt(c, i)) === true) return i;
   }
   return 0;
 }
 
-export function statusText(c: Catalogue, sky: Sky): { status: string; simulated: string; notes: string[] } {
-  const { host } = sky;
+export function statusText(host: Star, sky: Sky): { status: string; simulated: string; notes: string[] } {
+  const home = isSun(host);
   const notes: string[] = [];
-  if (host !== 0) {
-    const error = c.distError[host];
+  if (!home) {
+    const error = host.distError;
     notes.push(Number.isNaN(error)
       ? 'Distance uncertainty not recorded for this star.'
       : `Distance to this star is uncertain by about ${Math.max(1, Math.round(error * 100))}%.`);
   }
   // From the Sun, a star's direction and brightness are right however uncertain its distance.
-  const poor = host === 0 ? 0 : sky.index.reduce((n, i) => n + (c.distError[i] > MAX_ERROR ? 1 : 0), 0);
+  const poor = home ? 0 : sky.row.reduce((n, i, k) => n + (sky.sources[sky.source[k]].distError[i] > MAX_ERROR ? 1 : 0), 0);
   if (poor > 0) {
     notes.push(`${poor} star${poor === 1 ? '' : 's'} here have poorly known distances, so their places are approximate.`);
   }
@@ -92,7 +128,7 @@ export function statusText(c: Catalogue, sky: Sky): { status: string; simulated:
     notes.push(`${n} companion${n === 1 ? ' is' : 's are'} left out: too close to this star for the catalogue to say where.`);
   }
   return {
-    status: distancePc(c, 0, host) <= COMPLETE_PC
+    status: fromSun(host) <= COMPLETE_PC
       ? 'Measured sky'
       : 'Measured sky, incomplete: dim nearby stars are missing from this catalogue',
     simulated: 'Simulated stars: 0%',
@@ -106,33 +142,38 @@ function formatDistance(pc: number): string {
   return `${ly < 100 ? ly.toFixed(1) : Math.round(ly).toLocaleString('en')} light-years`;
 }
 
-function sourceText(c: Catalogue, host: number, i: number): string {
-  const source = 'HYG and Hipparcos catalogues';
-  if (!hasDistance(c, i)) return `Direction and brightness measured, distance unknown (${source}).`;
-  if (i === 0) return `Position and brightness measured (${source}).`;
-  const error = c.distError[i];
+function sourceText(host: Star, s: Star): string {
+  const source = s.name === null ? 'Gaia DR4 catalogue' : 'HYG, Hipparcos and Gaia catalogues';
+  if (!s.hasDistance) return `Direction and brightness measured, distance unknown (${source}).`;
+  if (isSun(s)) return `Position and brightness measured (${source}).`;
+  const error = s.distError;
   if (Number.isNaN(error)) return `Position and brightness measured; distance uncertainty is not recorded (${source}).`;
   const amount = Number.isFinite(error) ? `uncertain by about ${Math.max(1, Math.round(error * 100))}%` : 'very uncertain';
-  if (error > MAX_ERROR && host !== 0) {
+  if (error > MAX_ERROR && !isSun(host)) {
     return `A real star, but its distance is ${amount}, so its place and brightness in this sky are approximate (${source}).`;
   }
-  return `${host === 0 ? 'Direction' : 'Position'} and brightness measured; distance ${amount} (${source}).`;
+  return `${isSun(host) ? 'Direction' : 'Position'} and brightness measured; distance ${amount} (${source}).`;
 }
 
-export function describe(c: Catalogue, host: number, i: number) {
-  const known = hasDistance(c, i);
+/** The Sun's everyday name, a star's own name, or plainly that it has none. */
+export const titleOf = (s: Star) => (isSun(s) ? 'The Sun' : s.name ?? 'Unnamed star');
+
+export function distanceFromEarth(s: Star): string {
+  return isSun(s) ? 'this is our Sun' : s.hasDistance ? formatDistance(fromSun(s)) : 'unknown';
+}
+
+export function describe(host: Star, s: Star, dust: Dust) {
   return {
-    name: c.names[i].name,
-    fromHere: known ? formatDistance(distancePc(c, host, i)) : 'unknown',
-    fromEarth: i === 0 ? 'this is our Sun' : known ? formatDistance(distancePc(c, 0, i)) : 'unknown',
-    magnitude: magnitudeFrom(c, host, i).toFixed(1),
-    source: sourceText(c, host, i),
+    fromHere: s.hasDistance ? formatDistance(between(host, s)) : 'unknown',
+    fromEarth: distanceFromEarth(s),
+    magnitude: magnitudeFrom(host, s, dust).toFixed(1),
+    source: sourceText(host, s),
   };
 }
 
-export function homeText(c: Catalogue, host: number): string {
-  if (host === 0) return 'You are home: this is the sky from Earth.';
-  const mag = magnitudeFrom(c, host, 0);
+export function homeText(host: Star, sun: Star, dust: Dust): string {
+  if (isSun(host)) return 'You are home: this is the sky from Earth.';
+  const mag = magnitudeFrom(host, sun, dust);
   return mag <= MAG_LIMIT
     ? `The Sun is visible from here, at magnitude ${mag.toFixed(1)}.`
     : `You are facing the Sun, but it is too faint to see from here (magnitude ${mag.toFixed(1)}).`;

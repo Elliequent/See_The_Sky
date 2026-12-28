@@ -22,6 +22,8 @@ body[data-ready] :is(h1, h2, .find, #go, #marker) { transition: color 0.5s, back
 :is(button, summary, a):focus-visible { outline: 2px solid var(--star); outline-offset: 2px; }
 
 #sky { position: fixed; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; outline: none; }
+body[data-ready] #sky { transition: opacity 0.4s; }
+body[data-travelling] #sky { opacity: 0.55; }
 #sky:active { cursor: grabbing; }
 #sky:focus-visible { box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.2); }
 
@@ -33,6 +35,7 @@ body[data-ready] :is(h1, h2, .find, #go, #marker) { transition: color 0.5s, back
 h1 { font-size: clamp(38px, 6.2vw, 84px); letter-spacing: -0.035em; color: var(--star); text-wrap: balance; }
 #distance { margin-top: 8px; }
 #message { max-width: 520px; }
+#retry { margin-top: 10px; min-height: 44px; padding: 0 20px; border-radius: 22px; pointer-events: auto; background: var(--star); color: #000; font-weight: 600; }
 #message:not(:empty) { margin-top: 8px; }
 
 .dock {

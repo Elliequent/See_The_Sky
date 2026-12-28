@@ -1,14 +1,16 @@
 import '@fontsource-variable/instrument-sans';
 import './style.css';
 import { accentFor } from './accent.ts';
-import { decode } from './catalogue.ts';
-import type { Catalogue } from './catalogue.ts';
-import { SUGGESTED, canVisit, describe, homeText, search, statusText, surprise } from './explore.ts';
-import type { Refusal } from './explore.ts';
+import type { StarSet } from './catalogue.ts';
+import {
+  SUGGESTED, canVisit, describe, distanceFromEarth, homeText, search, seedOf, starAt, statusText, surprise, titleOf,
+} from './explore.ts';
+import type { Refusal, Star } from './explore.ts';
+import { StarStore } from './loader.ts';
 import { dragView, faceDirection, frameFor, zoomView } from './observer.ts';
 import type { Vec3, View } from './observer.ts';
 import { SkyRenderer } from './render.ts';
-import { computeSky } from './sky.ts';
+import { computeSky, isSun } from './sky.ts';
 import type { Sky } from './sky.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -30,35 +32,23 @@ function fail(text: string) {
 canvas.addEventListener('webglcontextlost', () => fail('The sky has stopped drawing.\nWaiting for your graphics to recover…'));
 canvas.addEventListener('webglcontextrestored', () => ($('failure').hidden = true));
 
-async function loadCatalogue(): Promise<Catalogue> {
-  const get = async (file: string) => {
-    const response = await fetch(`${import.meta.env.BASE_URL}data/${file}`);
-    if (!response.ok) throw new Error(`${file}: ${response.status}`);
-    return response;
-  };
-  const [stars, names] = await Promise.all([
-    get('stars.bin').then((r) => r.arrayBuffer()),
-    get('names.json').then((r) => r.json()),
-  ]);
-  return decode(stars, names);
-}
-
-function start(c: Catalogue, renderer: SkyRenderer) {
-  let host = 0;
+function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
+  const { named: c, dust } = store;
+  const sun = starAt(c, 0);
+  let host = sun;
   let flipped = false;
   let view: View = { azimuth: 0, altitude: 21, fov: 70 };
-  let sky: Sky = computeSky(c, host);
-  let selected: number | null = null;
+  let sky: Sky = computeSky(homeSky, host, dust);
+  let selected: Star | null = null;
+  let trip = new AbortController();
+  let retry = () => {};
 
-  const directionTo = (i: number): Vec3 => {
-    const k = sky.index.indexOf(i);
-    if (k >= 0) return [sky.dir[k * 3], sky.dir[k * 3 + 1], sky.dir[k * 3 + 2]];
-    const d: Vec3 = [c.x[i] - c.x[host], c.y[i] - c.y[host], c.z[i] - c.z[host]];
+  /** For a star without a distance the position is already a direction, and it is only ever seen from the Sun. */
+  const directionTo = (s: Star): Vec3 => {
+    const d: Vec3 = [s.pos[0] - host.pos[0], s.pos[1] - host.pos[1], s.pos[2] - host.pos[2]];
     const length = Math.hypot(...d);
     return [d[0] / length, d[1] / length, d[2] / length];
   };
-
-  const title = (i: number) => (i === 0 ? 'The Sun' : c.names[i].name);
 
   function placeMarker() {
     const at = selected === null ? null : renderer.project(directionTo(selected));
@@ -97,17 +87,28 @@ function start(c: Catalogue, renderer: SkyRenderer) {
     placeMarker();
   }
 
-  function select(i: number | null) {
-    selected = i;
-    if (i !== null) {
-      const d = describe(c, host, i);
+  /** Fills in a star's Gaia number once it arrives, if the screen still shows that star. */
+  function showNumber(s: Star, element: HTMLElement, stillShown: () => boolean) {
+    element.textContent = '';
+    if (s.name !== null) return;
+    store.idOf(s).then(
+      (id) => stillShown() && ((element.textContent = id), placeMarker()),
+      () => stillShown() && ((element.textContent = 'Its Gaia number could not be loaded.'), placeMarker()),
+    );
+  }
+
+  function select(s: Star | null) {
+    selected = s;
+    if (s) {
+      const d = describe(host, s, dust);
       const known = d.fromHere !== 'unknown';
-      $('d-name').textContent = title(i);
+      $('d-name').textContent = titleOf(s);
+      showNumber(s, $('d-number'), () => selected === s);
       $('d-here').textContent = known ? `${d.fromHere} away` : 'Distance unknown';
-      $('d-earth').textContent = known && i !== 0 && host !== 0 ? `${d.fromEarth} from Earth` : '';
-      $('d-note').textContent = i === 0 ? homeText(c, host) : `Magnitude ${d.magnitude}`;
+      $('d-earth').textContent = known && !isSun(s) && !isSun(host) ? `${d.fromEarth} from Earth` : '';
+      $('d-note').textContent = isSun(s) ? homeText(host, sun, dust) : `Magnitude ${d.magnitude}`;
       $('d-source').textContent = d.source;
-      const allowed = canVisit(c, i);
+      const allowed = canVisit(s);
       $('go').hidden = allowed !== true;
       $('d-refusal').textContent = allowed === true ? '' : `This star ${REFUSALS[allowed]}`;
     }
@@ -116,23 +117,51 @@ function start(c: Catalogue, renderer: SkyRenderer) {
 
   function setHorizon(next: boolean) {
     flipped = next;
-    renderer.setSky(c, sky, frameFor(host, flipped));
+    renderer.setSky(sky, frameFor(seedOf(host), flipped));
     placeMarker();
   }
 
-  function visit(i: number) {
-    const allowed = canVisit(c, i);
+  function say(text: string, tryAgain?: () => void) {
+    $('message').textContent = text;
+    $('retry').hidden = !tryAgain;
+    retry = tryAgain ?? (() => {});
+  }
+
+  /** The current sky stays until the new one is complete, so a sky with stars missing is never shown. */
+  async function visit(s: Star) {
+    trip.abort();
+    delete document.body.dataset.travelling;
+    const allowed = canVisit(s);
     if (allowed !== true) {
-      $('message').textContent = `${title(i)} ${REFUSALS[allowed]}`;
+      say(`${titleOf(s)} ${REFUSALS[allowed]}`);
       return;
     }
-    host = i;
-    sky = computeSky(c, host);
-    $('message').textContent = '';
-    $('place').textContent = title(i);
-    $('distance').textContent = i === 0 ? 'The sky from Earth' : `${describe(c, 0, i).fromEarth} from Earth`;
-    document.documentElement.style.setProperty('--star', accentFor(c.colourIndex[i]));
-    const text = statusText(c, sky);
+    const { signal } = (trip = new AbortController());
+    document.body.dataset.travelling = '';
+    select(null);
+    say(`Travelling to ${isSun(s) ? 'the Sun' : s.name ?? 'an unnamed star'}…`);
+    try {
+      const sources = await store.around(s.pos, signal);
+      const next = computeSky(sources, s, dust);
+      delete document.body.dataset.travelling;
+      arrive(s, next);
+    } catch (error) {
+      if (signal.aborted) return;
+      console.error(error);
+      delete document.body.dataset.travelling;
+      say('The stars around that place could not be loaded, so you are still where you were.', () => visit(s));
+    }
+  }
+
+  function arrive(s: Star, next: Sky) {
+    host = s;
+    sky = next;
+    say('');
+    $('place').textContent = titleOf(s);
+    $('distance').textContent = isSun(s) ? 'The sky from Earth' : `${distanceFromEarth(s)} from Earth`;
+    showNumber(s, $('number'), () => host === s);
+    document.documentElement.style.setProperty('--star', accentFor(s.colourIndex));
+    const text = statusText(host, sky);
     $('status').textContent = text.status;
     $('simulated').textContent = text.simulated;
     $('more').hidden = text.notes.length === 0;
@@ -173,7 +202,9 @@ function start(c: Catalogue, renderer: SkyRenderer) {
     else if (pointers.size === 2) look(zoomView(view, (before - spread()) * 4));
   });
   canvas.addEventListener('pointerup', (e) => {
-    if (isClick && travelled < 5) select(renderer.pick(e.clientX, e.clientY));
+    if (!isClick || travelled >= 5) return;
+    const k = renderer.pick(e.clientX, e.clientY);
+    select(k === null ? null : starAt(sky.sources[sky.source[k]], sky.row[k]));
   });
   canvas.addEventListener('lostpointercapture', (e) => pointers.delete(e.pointerId));
   canvas.addEventListener('wheel', (e) => {
@@ -220,19 +251,19 @@ function start(c: Catalogue, renderer: SkyRenderer) {
   function choose(i: number) {
     input.value = '';
     closeResults();
-    visit(i);
+    visit(starAt(c, i));
     canvas.focus({ preventScroll: true });
   }
   function showResults() {
     const typed = input.value.trim() !== '';
-    options = typed ? search(c, input.value) : suggested;
+    options = typed ? search(c, dust, input.value) : suggested;
     results.replaceChildren(...options.map((i, k) => {
       const option = document.createElement('div');
       option.id = `option-${k}`;
       option.setAttribute('role', 'option');
       const distance = document.createElement('small');
-      distance.textContent = i === 0 ? 'home' : describe(c, 0, i).fromEarth;
-      option.append(title(i), distance);
+      distance.textContent = i === 0 ? 'home' : distanceFromEarth(starAt(c, i));
+      option.append(titleOf(starAt(c, i)), distance);
       // Before the input loses focus, which would close the list.
       option.addEventListener('pointerdown', (e) => {
         e.preventDefault();
@@ -259,28 +290,32 @@ function start(c: Catalogue, renderer: SkyRenderer) {
     }
   });
 
-  $('surprise').addEventListener('click', () => visit(surprise(c, Math.random)));
+  $('surprise').addEventListener('click', () => visit(starAt(c, surprise(c, Math.random))));
   $('go').addEventListener('click', () => {
-    if (selected !== null) visit(selected);
+    if (selected) visit(selected);
+    canvas.focus({ preventScroll: true });
+  });
+  $('retry').addEventListener('click', () => {
+    retry();
     canvas.focus({ preventScroll: true });
   });
   $('close').addEventListener('click', () => select(null));
   $('rotate').addEventListener('click', () => setHorizon(!flipped));
   $('about-open').addEventListener('click', () => $<HTMLDialogElement>('about').showModal());
   $('home').addEventListener('click', () => {
-    if (host === 0) {
-      $('message').textContent = homeText(c, host);
+    if (isSun(host)) {
+      say(homeText(host, sun, dust));
       return;
     }
-    const faced = faceDirection(host, flipped, directionTo(0), view);
+    const faced = faceDirection(seedOf(host), flipped, directionTo(sun), view);
     if (faced.flipped !== flipped) setHorizon(faced.flipped);
     // On a phone, aim a little low, which leaves room for the details under the Sun.
     look(innerWidth <= 760 ? { ...faced.view, altitude: Math.max(-10, faced.view.altitude - 18) } : faced.view);
-    select(0);
+    select(sun);
   });
 
   look(view);
-  visit(0);
+  arrive(sun, sky);
   $('label').hidden = false;
   for (const controls of document.querySelectorAll<HTMLElement>('.dock')) controls.inert = false;
   requestAnimationFrame(() => requestAnimationFrame(() => (document.body.dataset.ready = '')));
@@ -294,7 +329,9 @@ try {
 }
 if (renderer) {
   try {
-    start(await loadCatalogue(), renderer);
+    const store = new StarStore(`${import.meta.env.BASE_URL}data/`);
+    await store.start();
+    start(store, renderer, await store.around([0, 0, 0], new AbortController().signal));
   } catch (error) {
     console.error(error);
     fail(`The star catalogue could not be loaded.\n${import.meta.env.DEV

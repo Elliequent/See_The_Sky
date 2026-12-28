@@ -101,6 +101,7 @@ export function buildCatalogue(hygCsv: string, hip2Tsv: string): Catalogue & { s
   }
 
   return {
+    id: 'named',
     count: stars.length,
     x: Float64Array.from(stars, (s) => s.pos[0]),
     y: Float64Array.from(stars, (s) => s.pos[1]),

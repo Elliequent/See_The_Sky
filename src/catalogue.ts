@@ -10,7 +10,15 @@ export interface StarName {
   aliases: string[];
 }
 
-export interface Catalogue {
+/** Which star: the set it is filed in ('named' or a block path) and its place there. */
+export interface StarRef {
+  source: string;
+  row: number;
+}
+
+/** A group of stars held in columns. */
+export interface StarSet {
+  id: string;
   count: number;
   /** Parsecs from the Sun, equatorial axes. 64-bit so close companions stay separate. */
   x: Float64Array;
@@ -21,6 +29,12 @@ export interface Catalogue {
   colourIndex: Float32Array;
   /** Distance error as a fraction, NaN if not recorded. */
   distError: Float32Array;
+  flags?: Uint8Array;
+  names?: StarName[];
+}
+
+/** The stars that have names or designations. */
+export interface Catalogue extends StarSet {
   flags: Uint8Array;
   /** Same order as the arrays; index 0 is the Sun. */
   names: StarName[];
@@ -37,7 +51,7 @@ function columns(buf: ArrayBuffer, n: number) {
   };
 }
 
-export function encode(c: Omit<Catalogue, 'names'>): ArrayBuffer {
+export function encode(c: Omit<Catalogue, 'id' | 'names'>): ArrayBuffer {
   const buf = new ArrayBuffer(HEADER_BYTES + BYTES_PER_STAR * c.count);
   new Uint32Array(buf, 0, 2).set([MAGIC, c.count]);
   const out = columns(buf, c.count);
@@ -58,5 +72,5 @@ export function decode(buf: ArrayBuffer, names: StarName[]): Catalogue {
     throw new Error('Star file is damaged');
   }
   if (names.length !== count) throw new Error('Star names do not match the star file');
-  return { count, ...columns(buf, count), names };
+  return { id: 'named', count, ...columns(buf, count), names };
 }
