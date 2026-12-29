@@ -43,6 +43,14 @@ describe('covering everything', () => {
     expect(slicesToFetch(all.toSpliced(5, 1))).toEqual([[17_500_000, 21_000_000]]);
     expect(slicesToFetch(all)).toEqual([]);
   });
+  test('each pass asks for smaller pieces, which still fill the gap exactly', () => {
+    const files = all.toSpliced(5, 1);
+    expect(slicesToFetch(files, 0)).toEqual([[17_500_000, 21_000_000]]);
+    expect(slicesToFetch(files, 1)).toEqual([[17_500_000, 19_250_000], [19_250_000, 21_000_000]]);
+    const last = slicesToFetch(files, 5);
+    expect(last).toHaveLength(32);
+    expect(isComplete([...files, ...last.map(([a, b]) => `${a}-${b}.csv.gz`)])).toBe(true);
+  });
   test('the query follows the selection rules', () => {
     const q = sliceQuery(0, 10);
     for (const part of ['random_index >= 0', 'random_index < 10', 'parallax_over_error > 5', 'parallax >= 0.952', 'parallax >= 10', 'parallax_over_error > 20', 'parallax >= 0.2', '< 13', '< 7', '< 1)']) expect(q).toContain(part);

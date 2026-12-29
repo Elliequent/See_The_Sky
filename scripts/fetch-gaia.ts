@@ -65,10 +65,12 @@ export function isComplete(files: string[]): boolean {
   return next === LAST_INDEX + 1;
 }
 
-export function slicesToFetch(files: string[]): Range[] {
+/** What is still missing. Each pass halves the pieces, because the archive cancels some large requests every time. */
+export function slicesToFetch(files: string[], pass = 0): Range[] {
+  const size = SLICE / 2 ** pass;
   const missing: Range[] = [];
   const fill = (from: number, to: number) => {
-    for (let a = from; a < to; a += SLICE) missing.push([a, Math.min(a + SLICE, to)]);
+    for (let a = from; a < to; a += size) missing.push([a, Math.min(a + size, to)]);
   };
   let next = 0;
   for (const [from, to] of rangesOf(files)) {
@@ -158,9 +160,9 @@ async function main(limit: number) {
       console.log(`Bright stars: ${csv.trimEnd().split('\n').length - 1}`);
     }, 'Bright stars');
   }
-  // Slices that fail are tried again on the next pass.
+  // Slices that fail are tried again on the next pass, in smaller pieces.
   for (let pass = 0; pass < 6; pass++) {
-    const queue = slicesToFetch(await readdir(GAIA_DIR)).slice(0, limit);
+    const queue = slicesToFetch(await readdir(GAIA_DIR), pass).slice(0, limit);
     if (!queue.length) break;
     const total = queue.length;
     let done = 0;
