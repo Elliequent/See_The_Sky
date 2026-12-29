@@ -241,18 +241,30 @@ async function strayClicks() {
 
 /** Stars arrive as places need them. A new sky appears only when it is complete. */
 async function travelling() {
-  const { page, problems } = await open();
+  // The built app, because the development one carries extra code that people never download.
+  const { page, problems } = await open(undefined, undefined, hostedBase);
   let bytes = 0;
-  page.on('response', async (r) => (bytes += (await r.body().catch(() => Buffer.alloc(0))).length));
+  page.on('response', async (r) => {
+    const { length } = await r.body().catch(() => Buffer.alloc(0));
+    bytes += length; // after the wait, so downloads that overlap are all counted
+  });
+  /** Every visit has to stay under 20 MB, the first of them being Earth. */
+  const weigh = async (what: string) => {
+    await page.waitForTimeout(500);
+    console.log(`     ${what}: ${(bytes / 1e6).toFixed(1)} MB`);
+    assert.ok(bytes > 1e6 && bytes < 20e6, `${what} should need under 20 MB, not ${bytes}`);
+    bytes = 0;
+  };
   await page.reload();
   await ready(page);
+  await weigh('opening the app');
   const started = Date.now();
   await visit(page, 'Deneb');
   assert.equal(await place(page), 'Deneb');
-  assert.ok(Date.now() - started < 3000, `arriving took ${Date.now() - started} ms`);
-  await page.waitForTimeout(300);
-  console.log(`     first visit: ${(bytes / 1e6).toFixed(1)} MB`);
-  assert.ok(bytes > 1e6 && bytes < 20e6, `a visit should need under 20 MB, not ${bytes}`);
+  const took = Date.now() - started;
+  console.log(`     arriving took ${took} ms`);
+  assert.ok(took < 3000, `arriving took ${took} ms`);
+  await weigh('visiting Deneb');
 
   // Click about until something without a name turns up.
   let found = false;
@@ -291,7 +303,7 @@ async function edge() {
   };
   for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 780 }, { width: 360, height: 640 }]) {
     await page.setViewportSize(size);
-    await visit(page, 'Sigma Cygni');
+    await visit(page, '26 Cephei');
     await page.getByText('Near the edge of the map').waitFor();
     await page.getByRole('button', { name: 'Face the Sun' }).click();
     assert.ok(await marker.isHidden(), 'the edge is not towards home');
@@ -308,6 +320,9 @@ async function edge() {
     assert.ok(shown > 2 && shown < 40, `the marker belongs in one direction (${shown} of 74 views)`);
     assert.equal(await marker.textContent(), 'Edge of the map: darkness this way may be missing data, not empty space.');
   }
+  await visit(page, 'Sigma Cygni');
+  await page.getByText('is beyond the edge of the map').waitFor();
+  assert.equal(await place(page), '26 Cephei', 'a star just past the edge cannot be visited');
   await visit(page, 'Betelgeuse');
   assert.equal(await lookRound(), 0, 'Betelgeuse is well inside the map');
   assert.deepEqual(problems, []);
