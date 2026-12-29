@@ -122,6 +122,13 @@ Each stage ends with something usable.
 3. **Soft light:** Milky Way glow, nebulae, nearby galaxies as objects.
 4. **Other galaxies:** Large Magellanic Cloud, then Andromeda, with labels.
 
+## Ideas for later stages
+
+Wanted by Elaine, 2026-12-29. Details still to be designed and approved.
+
+- **Places menu:** a menu of areas of the galaxy to explore, including the galactic centre. **[Elaine]** Each area puts you on a real star there, as everywhere else. Elaine suggested opening it with Tab. Tab is also how keyboard users move between buttons, so this needs a decision.
+- **Galactic centre:** a special destination in stage 4, by one of the stars whose orbits around the black hole Sagittarius A* have been measured. **[Elaine]** Most of the sky there would be simulated, because dust hides the core from Gaia. It would be the one exception to "real data only in the Milky Way", labelled like the other galaxies, with the simulated percentage always shown.
+
 ## How we know it is right
 
 - From Earth, the brightest stars match published positions, magnitudes and constellations.
