@@ -126,7 +126,7 @@ Each stage ends with something usable.
 
 Wanted by Elaine, 2026-12-29. Details still to be designed and approved.
 
-- **Places menu:** a menu of areas of the galaxy to explore, including the galactic centre. **[Elaine]** Each area puts you on a real star there, as everywhere else. Elaine suggested opening it with Tab. Tab is also how keyboard users move between buttons, so this needs a decision.
+- **Places menu:** a menu of areas of the galaxy to explore, including the galactic centre. **[Elaine]** Each area puts you on a real star there, as everywhere else. Opened with a visible "Places" button or the M key, not Tab, which keyboard users need for moving between buttons. **[Elaine]** Suggested for stage 3, starting with places inside the map: Hyades, Pleiades, Taurus dark clouds, Orion Nebula, edge of the map. **[call]**
 - **Galactic centre:** a special destination in stage 4, by one of the stars whose orbits around the black hole Sagittarius A* have been measured. **[Elaine]** Most of the sky there would be simulated, because dust hides the core from Gaia. It would be the one exception to "real data only in the Milky Way", labelled like the other galaxies, with the simulated percentage always shown.
 
 ## How we know it is right
