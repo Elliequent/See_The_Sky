@@ -12,7 +12,7 @@ npm run data
 npm run dev
 ```
 
-`npm run data` downloads the star catalogues and dust map (about 3 GB) and prepares them. You only need it once. Allow most of a day: the archives are shared, so it asks for a little at a time. If it stops, run it again and it carries on where it left off. Then open the address that `npm run dev` prints.
+`npm run data` downloads the star catalogues and dust map (about 3 GB) and prepares them. The prepared files take another 410 MB. You only need it once. Allow most of a day: the archives are shared, so it asks for a little at a time. If it stops, run it again and it carries on where it left off. Then open the address that `npm run dev` prints.
 
 If Zenodo refuses the dust map ("unusual traffic"), open the address the script prints in a browser and save the 3.3 GB file as `data/raw/mean_and_std_healpix.fits`. Then run `npm run data` again.
 

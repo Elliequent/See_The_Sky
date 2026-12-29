@@ -76,9 +76,9 @@ Gaia measures direction superbly but distance less well, and the error grows wit
 | 100 to 1,050 pc | magnitude 7 (dimmer than the Sun, which is 4.8) |
 | 1,050 to 5,000 pc | magnitude 1 (visible from far away) |
 
-A trial count on a roughly 1-in-1,000 sample of DR4 suggests **15 to 30 million stars** in total. At about 16 bytes each, that is roughly 250 to 500 MB of prepared files. Dim red dwarfs beyond 100 pc are omitted, so a handful of very faint neighbours may be missing there.
+A trial count on a roughly 1-in-1,000 sample of DR4 suggested 15 to 30 million stars in total. The finished map holds **22.6 million stars** in about 410 MB of prepared files. Dim red dwarfs beyond 100 pc are omitted, so a handful of very faint neighbours may be missing there.
 
-**Loading:** stars are split into spatial blocks, grouped by true brightness. For each visit the browser loads only blocks containing stars that could be visible: dim stars from nearby, bright stars from far away. Target: under 20 MB per visit. **[call]**
+**Loading:** stars are split into spatial blocks, grouped by true brightness. For each visit the browser loads only blocks containing stars that could be visible: dim stars from nearby, bright stars from far away. Target: under 20 MB per visit. **[call]** Measured: about 16 MB to open the app, then 11 MB at most for each trip in a sample of 3,100 stars.
 
 **Destinations:** any suitable star can be visited by clicking it. Search covers named stars only, because most Gaia stars have just a number. **[Elaine, approved 2026-12-28]**
 
