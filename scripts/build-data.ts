@@ -14,7 +14,7 @@ import { MAG_LIMIT, REDDENING, apparentMag } from '../src/sky.ts';
 import { buildCatalogue } from './build-catalogue.ts';
 import { RAW_DIR, SOURCES } from './fetch-data.ts';
 import { BRIGHT_FILE, GAIA_DIR, isComplete, validateSlice } from './fetch-gaia.ts';
-import { applyMatches, countedAlready, distancesOf, gaiaToBV, gaiaToV, matchStars } from './merge-gaia.ts';
+import { applyMatches, believable, countedAlready, distancesOf, gaiaToBV, gaiaToV, matchStars } from './merge-gaia.ts';
 import type { GaiaStars, SkyPosition } from './merge-gaia.ts';
 
 const OUT_DIR = join(import.meta.dirname, '../public/data');
@@ -66,13 +66,15 @@ async function readGaia(): Promise<GaiaStars> {
       for (let k = 1; k < lines.length - 1; k++) {
         const [id, ra, dec, parallax, parallaxError, mag, colour] = lines[k].split(',');
         const bpRp = colour === '' ? NaN : Number(colour);
+        const v = gaiaToV(Number(mag), bpRp);
+        if (!believable(v, bpRp)) continue;
         const i = g.count++;
         g.id[i] = BigInt(id);
         g.ra[i] = Number(ra);
         g.dec[i] = Number(dec);
         g.dist[i] = 1000 / Number(parallax);
         g.error[i] = Number(parallaxError) / Number(parallax);
-        g.v[i] = gaiaToV(Number(mag), bpRp);
+        g.v[i] = v;
         g.bv[i] = gaiaToBV(bpRp);
       }
     }
@@ -168,10 +170,10 @@ async function writeBlocks(g: GaiaStars, used: Set<number>, dust: Dust, dir: str
 function doubledStars(sky: SkyPosition[], g: GaiaStars, fromEarth: number[]): string[] {
   const out: string[] = [];
   for (const i of fromEarth) {
-    if (g.v[i] > 5.5) continue;
+    if (g.v[i] > 6.5) continue;
     for (const s of sky) {
-      if (s.mag > 5.5 || Math.abs(s.dec - g.dec[i]) > 5 / 3600) continue;
-      if (Math.abs(s.ra - g.ra[i]) * Math.cos((s.dec * Math.PI) / 180) < 5 / 3600) out.push(`${g.id[i]} (${g.v[i].toFixed(1)}) beside magnitude ${s.mag}`);
+      if (s.mag > 6.5 || Math.abs(s.dec - g.dec[i]) > 5 / 3600) continue; // quick look before the exact one
+      if (Math.hypot((s.ra - g.ra[i]) * Math.cos((s.dec * Math.PI) / 180), s.dec - g.dec[i]) < 5 / 3600) out.push(`${g.id[i]} (${g.v[i].toFixed(1)}) beside magnitude ${s.mag}`);
     }
   }
   return out;
@@ -192,14 +194,14 @@ const { sky, ...named } = buildCatalogue(hyg, hip2);
 const gaia = await readGaia();
 step(`read ${gaia.count.toLocaleString('en')} Gaia stars`);
 
-const distances = distancesOf(named);
+const oldDistances = distancesOf(named);
 const bright = brightDistances(await readFile(BRIGHT_FILE, 'utf8'), sky);
 applyMatches(named, sky, bright.match, bright.stars);
-const match = matchStars(sky, distances, gaia);
+const match = matchStars(sky, oldDistances, gaia, named.distError);
 applyMatches(named, sky, match, gaia);
 const used = new Set([...match].filter((j) => j >= 0));
 step(`${used.size.toLocaleString('en')} of ${named.count.toLocaleString('en')} named stars found in Gaia`);
-const blended = countedAlready(sky, distances, gaia, used);
+const blended = countedAlready(sky, distancesOf(named), gaia, match);
 for (const j of blended) used.add(j);
 step(`${blended.size.toLocaleString('en')} close companions left out, because a named star's brightness includes them`);
 removeDust(named, dust);
@@ -212,6 +214,10 @@ step('blocks written');
 const total = named.count + gaia.count - used.size;
 const seen = sky.filter((s, i) => i > 0 && s.mag <= MAG_LIMIT).length + fromEarth.length;
 const doubled = doubledStars(sky, gaia, fromEarth);
+// Every bright star this close has been known for a century, so one that only Gaia lists is a mistake.
+const phantoms = [];
+for (let j = 0; j < gaia.count; j++) if (!used.has(j) && gaia.v[j] < 7.5 && gaia.dist[j] < 10) phantoms.push(gaia.id[j]);
+console.log(`Impossible neighbours: ${phantoms.length} ${phantoms.slice(0, 10).join(' ')}`);
 const unknown = named.flags.reduce((s, f) => s + (f & NO_DISTANCE), 0);
 console.log(`Total ${total.toLocaleString('en')} stars. From Earth: ${seen} visible (${fromEarth.length} only in Gaia), ${unknown} without a distance`);
 console.log(`Possible doubles: ${doubled.length}${doubled.length ? `\n  ${doubled.slice(0, 10).join('\n  ')}` : ''}`);
@@ -220,6 +226,7 @@ if (!PARTIAL) {
   requireThat(total > 18e6 && total < 28e6, 'The total number of stars is not believable');
   requireThat(seen > 8700 && seen < 9300, 'The number of stars seen from Earth is not believable');
   requireThat(doubled.length === 0, 'Some stars appear twice');
+  requireThat(phantoms.length === 0, 'Some stars are far closer to the Sun than any we know of');
 }
 
 await writeFile(join(OUT_DIR, 'stars.bin'), new Uint8Array(encode(named)));

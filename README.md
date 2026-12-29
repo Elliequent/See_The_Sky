@@ -29,6 +29,8 @@ Drag or use the arrow keys to look around. Scroll, pinch, or press + and - to zo
 
 - Beyond about 2,450 light-years from the Sun you are near the edge of the map. The horizon marks which way the data runs out, and which dim stars are close by is only approximate. The app says so.
 - Beyond about 330 light-years from the Sun, the dimmest red stars are left out, so a few very faint neighbours may be missing.
+- Some close pairs of stars appear as one star with their combined light, as the old catalogues list them.
+- About 1,300 bright entries in Gaia have no colour and often a badly wrong distance, so they are left out. Where Gaia and Hipparcos strongly disagree about a bright star, the app keeps a good Hipparcos distance.
 - The dust map ends about 4,000 light-years from the Sun, and about 1,300 above and below the Milky Way's plane. No dust is assumed past that.
 - The Milky Way's glow, nebulae and other galaxies are not shown yet.
 - A small number of stars visible from Earth have no usable distance, so they appear only in Earth's sky.

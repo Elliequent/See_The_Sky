@@ -48,9 +48,17 @@ export function gaiaToBV(bpRp: number): number {
   return y0 + ((c - x0) / (x1 - x0)) * (y1 - y0);
 }
 
+/**
+ * Gaia measures the colour of nearly every bright star. The few without one are mostly tight pairs whose distance
+ * went wrong: almost all bright "stars" it puts within 5 parsecs, where we know every real one, are of this kind.
+ */
+export const believable = (v: number, bpRp: number) => !Number.isNaN(bpRp) || v > 11;
+
 const CLOSE = 3 * ARCSEC;
 /** Some nearby stars have rough old positions, so look further if the distance agrees. */
 const WIDE = 60 * ARCSEC;
+/** How far to look when the old distance is too rough to compare, and only brightness can tell. */
+const ROUGH = 30 * ARCSEC;
 const BAND = 0.05; // degrees
 
 function separation(ra1: number, dec1: number, ra2: number, dec2: number): number {
@@ -92,8 +100,8 @@ export function distancesOf(c: Catalogue): number[] {
   return Array.from({ length: c.count }, (_, i) => (c.flags[i] & NO_DISTANCE ? NaN : Math.hypot(c.x[i], c.y[i], c.z[i])));
 }
 
-/** For each named star, the row of the same star in Gaia, or -1. */
-export function matchStars(named: SkyPosition[], distances: ArrayLike<number>, g: GaiaStars): Int32Array {
+/** For each named star, the row of the same star in Gaia, or -1. An error that is not a number means the distance was never given one. */
+export function matchStars(named: SkyPosition[], distances: ArrayLike<number>, g: GaiaStars, errors: ArrayLike<number> = []): Int32Array {
   const near = neighbourhood(named);
   const pairs: { i: number; j: number; sep: number }[] = [];
   for (let j = 0; j < g.count; j++) {
@@ -102,7 +110,7 @@ export function matchStars(named: SkyPosition[], distances: ArrayLike<number>, g
       if (difference > 1.5) continue;
       const sep = separation(named[i].ra, named[i].dec, g.ra[j], g.dec[j]);
       const agrees = Math.abs(distances[i] / g.dist[j] - 1) < 0.2;
-      if ((sep < CLOSE && difference < 1) || (sep < WIDE && agrees)) pairs.push({ i, j, sep });
+      if ((sep < CLOSE && difference < 1) || (sep < WIDE && agrees) || (sep < ROUGH && difference < 0.3 && Number.isNaN(errors[i]))) pairs.push({ i, j, sep });
     }
   }
   // Closest pairs first, each star used once.
@@ -117,23 +125,43 @@ export function matchStars(named: SkyPosition[], distances: ArrayLike<number>, g
   return match;
 }
 
-/** Closer than this, the old catalogues often give one brightness for two stars. */
+/** Closer than this, the old catalogues could not tell two stars apart at all. */
+const SAME_SPOT = 1 * ARCSEC;
+/** Closer than this, the old catalogues nearly always give one brightness for two stars. */
 const BLENDED = 5 * ARCSEC;
+/** Out to here they sometimes do, which shows when the brightness fits both stars together better than one. */
+const MAYBE_BLENDED = 20 * ARCSEC;
+
+const together = (a: number, b: number) => -2.5 * Math.log10(10 ** (-0.4 * a) + 10 ** (-0.4 * b));
 
 /** Gaia stars whose light is already part of a named star beside them. Fainter than 5 magnitudes below, it adds under 1%. */
-export function countedAlready(named: SkyPosition[], distances: ArrayLike<number>, g: GaiaStars, taken: Set<number>): Set<number> {
+export function countedAlready(named: SkyPosition[], distances: ArrayLike<number>, g: GaiaStars, match: Int32Array): Set<number> {
   const near = neighbourhood(named);
+  const taken = new Set(match);
   const out = new Set<number>();
   for (let j = 0; j < g.count; j++) {
     if (taken.has(j)) continue;
     for (const i of near(g.ra[j], g.dec[j])) {
+      if (g.v[j] > named[i].mag + 5) continue;
+      const sep = separation(named[i].ra, named[i].dec, g.ra[j], g.dec[j]);
+      if (sep > MAYBE_BLENDED) continue;
+      const alone = match[i] < 0 ? NaN : g.v[match[i]];
+      const both = together(alone, g.v[j]);
+      // Under a tenth of a magnitude the two cannot be told apart.
+      const fitsBoth = alone - both > 0.1 && Math.abs(named[i].mag - both) < Math.abs(named[i].mag - alone);
       // An unknown distance (NaN) cannot rule a companion out.
-      if (g.v[j] > named[i].mag + 5 || Math.abs(distances[i] / g.dist[j] - 1) > 0.4) continue;
-      if (separation(named[i].ra, named[i].dec, g.ra[j], g.dec[j]) < BLENDED) out.add(j);
+      const elsewhere = Math.abs(distances[i] / g.dist[j] - 1) > 0.4;
+      // Two such stars this close by chance are very rare. Gaia often gets one distance of a tight pair wrong.
+      if (sep < BLENDED ? sep < SAME_SPOT || fitsBoth || !elsewhere : fitsBoth && !elsewhere) out.add(j);
     }
   }
   return out;
 }
+
+/** Beyond this many combined errors apart, one of two distances is simply wrong. */
+const CONFLICT = 5;
+/** Hipparcos measured stars brighter than this well. Gaia finds the brightest and closest pairs hard. */
+const WELL_MEASURED = { mag: 9, error: 0.1 };
 
 /** Gives named stars Gaia's distance where that is more exact. How bright they look from Earth does not change. */
 export function applyMatches(c: Catalogue, sky: SkyPosition[], match: Int32Array, g: GaiaStars): void {
@@ -143,7 +171,9 @@ export function applyMatches(c: Catalogue, sky: SkyPosition[], match: Int32Array
     const known = (c.flags[i] & NO_DISTANCE) === 0;
     const own = { dist: known ? Math.hypot(c.x[i], c.y[i], c.z[i]) : 0, error: known ? errorOf(c.distError[i]) : Infinity, changed: false };
     const j = match[i];
-    const choice = j >= 0 && g.error[j] < own.error ? { dist: g.dist[j], error: g.error[j], changed: true } : own;
+    const apart = j >= 0 && known ? Math.abs(1 / own.dist - 1 / g.dist[j]) / Math.hypot(own.error / own.dist, g.error[j] / g.dist[j]) : 0;
+    const keepOwn = apart > CONFLICT && s.mag < WELL_MEASURED.mag && c.distError[i] < WELL_MEASURED.error;
+    const choice = j >= 0 && !keepOwn && g.error[j] < own.error ? { dist: g.dist[j], error: g.error[j], changed: true } : own;
     if (s.group >= 0 && choice.dist > 0) {
       const leader = best.get(s.group);
       if (!leader || choice.error < leader.error) best.set(s.group, choice);
