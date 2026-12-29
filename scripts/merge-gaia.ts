@@ -87,6 +87,11 @@ function neighbourhood(named: SkyPosition[]): (ra: number, dec: number) => numbe
   };
 }
 
+/** Parsecs from the Sun. Not a number where the distance is unknown, so that it agrees and disagrees with nothing. */
+export function distancesOf(c: Catalogue): number[] {
+  return Array.from({ length: c.count }, (_, i) => (c.flags[i] & NO_DISTANCE ? NaN : Math.hypot(c.x[i], c.y[i], c.z[i])));
+}
+
 /** For each named star, the row of the same star in Gaia, or -1. */
 export function matchStars(named: SkyPosition[], distances: ArrayLike<number>, g: GaiaStars): Int32Array {
   const near = neighbourhood(named);
@@ -122,6 +127,7 @@ export function countedAlready(named: SkyPosition[], distances: ArrayLike<number
   for (let j = 0; j < g.count; j++) {
     if (taken.has(j)) continue;
     for (const i of near(g.ra[j], g.dec[j])) {
+      // An unknown distance (NaN) cannot rule a companion out.
       if (g.v[j] > named[i].mag + 5 || Math.abs(distances[i] / g.dist[j] - 1) > 0.4) continue;
       if (separation(named[i].ra, named[i].dec, g.ra[j], g.dec[j]) < BLENDED) out.add(j);
     }

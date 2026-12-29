@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { NO_DISTANCE } from '../src/catalogue.ts';
-import { applyMatches, countedAlready, gaiaToBV, gaiaToV, matchStars } from '../scripts/merge-gaia.ts';
+import { applyMatches, countedAlready, distancesOf, gaiaToBV, gaiaToV, matchStars } from '../scripts/merge-gaia.ts';
 import type { GaiaStars, SkyPosition } from '../scripts/merge-gaia.ts';
 import { makeCatalogue } from './helpers.ts';
 
@@ -62,6 +62,12 @@ describe('light that is already counted', () => {
   test('a star further off in the sky is kept', () => expect(left(beside(6, 5, 66.3))).toEqual([]));
   test('a star far behind is kept', () => expect(left(beside(2.9, 5, 300))).toEqual([]));
   test('a companion too faint to have added light is kept', () => expect(left(beside(2.9, 9, 66.3))).toEqual([]));
+  test('a companion of a star with no known distance is not added again', () => {
+    // Beta Phoenicis: two stars of magnitude 4 listed as one of 3.3, with only a placeholder distance.
+    const c = makeCatalogue({ pos: [1000, 0, 0], flags: NO_DISTANCE });
+    const g = beside(3.5, 4, 27.7);
+    expect([...countedAlready([sun, izar], distancesOf(c), g, new Set())]).toEqual([0]);
+  });
   test('a star already matched to a named one is not judged again', () => expect(left(beside(2.9, 5, 66.3), new Set([0]))).toEqual([]));
 });
 

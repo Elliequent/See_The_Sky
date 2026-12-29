@@ -14,7 +14,7 @@ import { MAG_LIMIT, REDDENING, apparentMag } from '../src/sky.ts';
 import { buildCatalogue } from './build-catalogue.ts';
 import { RAW_DIR, SOURCES } from './fetch-data.ts';
 import { BRIGHT_FILE, GAIA_DIR, isComplete, validateSlice } from './fetch-gaia.ts';
-import { applyMatches, countedAlready, gaiaToBV, gaiaToV, matchStars } from './merge-gaia.ts';
+import { applyMatches, countedAlready, distancesOf, gaiaToBV, gaiaToV, matchStars } from './merge-gaia.ts';
 import type { GaiaStars, SkyPosition } from './merge-gaia.ts';
 
 const OUT_DIR = join(import.meta.dirname, '../public/data');
@@ -192,7 +192,7 @@ const { sky, ...named } = buildCatalogue(hyg, hip2);
 const gaia = await readGaia();
 step(`read ${gaia.count.toLocaleString('en')} Gaia stars`);
 
-const distances = Array.from({ length: named.count }, (_, i) => Math.hypot(named.x[i], named.y[i], named.z[i]));
+const distances = distancesOf(named);
 const bright = brightDistances(await readFile(BRIGHT_FILE, 'utf8'), sky);
 applyMatches(named, sky, bright.match, bright.stars);
 const match = matchStars(sky, distances, gaia);
