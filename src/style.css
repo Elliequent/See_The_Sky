@@ -111,4 +111,13 @@ summary::-webkit-details-marker { display: none; }
   h1 { font-size: 30px; }
   .where { bottom: 88px; }
 }
+/* A phone held sideways: the place on the left, star details on the right, controls in one row. */
+@media (max-height: 520px) and (min-width: 521px) and (max-width: 960px) {
+  .dock { flex-direction: row; }
+  .find { width: auto; flex: 1; }
+  .tools button { padding: 0 8px; font-size: 14px; }
+  .where { right: 52%; align-items: flex-start; text-align: left; }
+  #truth { left: var(--gap); right: auto; max-width: 46%; text-align: left; }
+  #details { width: min(270px, 48vw); }
+}
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

@@ -154,6 +154,32 @@ async function phone() {
 }
 
 /** The colour of the interface comes from the star, and nothing overlaps, even with long names on small screens. */
+/** Small screens, with everything open at once. */
+async function smallScreens() {
+  const { page, problems } = await open();
+  await ready(page);
+  const apart = async (a: string, b: string, when: string) => {
+    const [p, q] = [(await page.locator(a).boundingBox())!, (await page.locator(b).boundingBox())!];
+    assert.ok(p.x + p.width <= q.x + 1 || q.x + q.width <= p.x + 1 || p.y + p.height <= q.y + 1 || q.y + q.height <= p.y + 1, `${a} should not cover ${b} ${when}`);
+  };
+  for (const size of [{ width: 740, height: 360 }, { width: 640, height: 360 }, { width: 568, height: 320 }, { width: 360, height: 640 }]) {
+    const when = `at ${size.width} by ${size.height}`;
+    await page.setViewportSize(size);
+    await visit(page, '26 Cephei');
+    await apart('.dock', '#distance', when);
+    await apart('.dock', '#place', when);
+    await page.getByText('What is uncertain here').click();
+    await page.getByRole('button', { name: 'Face the Sun' }).click();
+    await page.locator('#details').waitFor();
+    await snap(page, `small-${size.width}`);
+    for (const other of ['.dock', '#place', '#truth']) await apart('#details', other, when);
+    const box = (await page.locator('#details').boundingBox())!;
+    assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= size.width && box.y + box.height <= size.height, `details should fit ${when}`);
+    await page.keyboard.press('Escape');
+  }
+  assert.deepEqual(problems, []);
+}
+
 async function starlight() {
   const { page, problems } = await open();
   await ready(page);
@@ -342,6 +368,8 @@ async function changedMind() {
   await page.keyboard.press('Enter');
   await page.getByText('Travelling to Deneb').waitFor();
   assert.equal(await place(page), 'The Sun', 'the old sky stays until the new one is complete');
+  await page.getByRole('button', { name: 'Face the Sun' }).click();
+  assert.equal(await page.locator('#message').textContent(), 'Travelling to Deneb…', 'the trip is still what is happening');
   await snap(page, 'travelling');
   holding = false;
   await visit(page, 'Betelgeuse');
@@ -404,7 +432,7 @@ try {
   hostedSite = await preview({ ...site, base: '/See_The_Sky/', preview: { port: 5198, host: '127.0.0.1' } });
   hostedBase = hostedSite.resolvedUrls!.local[0];
   browser = await chromium.launch({ channel: 'msedge', args: ['--enable-unsafe-swiftshader'] });
-  const checks = { mainFlow, starlight, phone, graphicsReset, slowLoad, strayClicks, travelling, edge, changedMind, brokenTrip, hosted, missingData, noGraphics };
+  const checks = { mainFlow, starlight, phone, smallScreens, graphicsReset, slowLoad, strayClicks, travelling, edge, changedMind, brokenTrip, hosted, missingData, noGraphics };
   const results = await Promise.allSettled(Object.values(checks).map((check) => check()));
   results.forEach((r, i) => {
     console.log(`${r.status === 'fulfilled' ? 'PASS' : 'FAIL'} ${Object.keys(checks)[i]}`);

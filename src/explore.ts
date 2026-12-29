@@ -150,7 +150,8 @@ function formatDistance(pc: number): string {
 
 function uncertainty(s: Star): string {
   if (!Number.isFinite(s.distError)) return 'very uncertain';
-  return `uncertain by about ${Math.max(1, Math.round(s.distError * 100))}%, or ${formatDistance(fromSun(s) * s.distError)}`;
+  if (s.distError < 0.005) return 'uncertain by less than 1%';
+  return `uncertain by about ${Math.round(s.distError * 100)}%, or ${formatDistance(fromSun(s) * s.distError)}`;
 }
 
 function sourceText(host: Star, s: Star): string {

@@ -109,6 +109,11 @@ describe('what the screen says', () => {
     const c = makeCatalogue({ pos: [5, 0, 0] }, { pos: [5.01, 0, 0] });
     expect(describeStar(c, 1, 2).fromHere).toBe('2,063 times the Earth–Sun distance');
   });
+  test('a very exact distance is not called uncertain by zero', () => {
+    const c = makeCatalogue({ pos: [5, 0, 0], error: 0.0001 });
+    expect(describeStar(c, 0, 1).source).toContain('distance uncertain by less than 1% (');
+    expect(status(c, 1).notes[0]).toBe('Distance to this star is uncertain by less than 1%.');
+  });
   test('close companions are not zero light-years away', () => {
     const d = describeStar(real, indexOf(real, 'Rigil Kentaurus'), indexOf(real, 'Toliman'));
     expect(d.fromHere).toMatch(/times the Earth–Sun distance/);

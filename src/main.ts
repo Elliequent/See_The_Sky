@@ -81,6 +81,11 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
     placeEdge();
   }
 
+  /** On a phone there is no room for the notes and a star's details together. */
+  const small = matchMedia('(max-width: 760px), (max-height: 520px)');
+  /** A phone held sideways keeps its right side for details. The same sizes are in style.css. */
+  const sideways = matchMedia('(max-height: 520px) and (min-width: 521px) and (max-width: 960px)');
+
   /** Puts the details beside the star, clear of the name, the dock and the honesty line. */
   function placeDetails(at: { x: number; y: number }) {
     const gap = 12;
@@ -88,7 +93,7 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
     const { offsetWidth: w, offsetHeight: h } = panel;
     const right = at.x + 34 + w + gap <= innerWidth;
     const left = at.x - 34 - w >= gap;
-    const x = right ? at.x + 34 : left ? at.x - 34 - w : Math.max(gap, Math.min(at.x - w / 2, innerWidth - w - gap));
+    const x = sideways.matches ? innerWidth - w - gap : right ? at.x + 34 : left ? at.x - 34 - w : Math.max(gap, Math.min(at.x - w / 2, innerWidth - w - gap));
     let top = gap;
     let bottom = innerHeight - gap;
     for (const id of ['truth', 'place', 'where', 'dock']) {
@@ -122,6 +127,7 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
   function select(s: Star | null) {
     selected = s;
     if (s) {
+      if (small.matches) $<HTMLDetailsElement>('more').open = false;
       const d = describe(host, s, dust);
       const known = d.fromHere !== 'unknown';
       $('d-name').textContent = titleOf(s);
@@ -326,7 +332,8 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
   $('about-open').addEventListener('click', () => $<HTMLDialogElement>('about').showModal());
   $('home').addEventListener('click', () => {
     if (isSun(host)) {
-      say(homeText(host, sun, dust));
+      // A trip under way has its own message.
+      if (!('travelling' in document.body.dataset)) say(homeText(host, sun, dust));
       return;
     }
     const faced = faceDirection(seedOf(host), flipped, directionTo(sun), view);
