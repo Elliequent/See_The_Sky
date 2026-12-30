@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { blocksFor, encodeBlock } from '../src/blocks.ts';
 import { encode } from '../src/catalogue.ts';
 import { encodeDust } from '../src/dust.ts';
+import { encodeBoxes, fillBoxes } from '../src/glow.ts';
 import { StarStore, unpack } from '../src/loader.ts';
 import type { Vec3 } from '../src/observer.ts';
 import { evenDust, makeCatalogue } from './helpers.ts';
@@ -100,5 +101,25 @@ describe('loading a place', () => {
     const store = new StarStore('data/', fetcher);
     await store.start();
     expect(await store.idOf({ source: 'bright/all', row: 0 })).toBe('Gaia DR4 2225621781859988736');
+  });
+});
+
+describe('loading the extras', () => {
+  test('downloads objects once', async () => {
+    const { asked, fetcher } = server([], { 'objects.json': () => Response.json({ patches: [], landmarks: [] }) });
+    const store = new StarStore('data/', fetcher);
+    expect(await store.objects()).toEqual({ patches: [], landmarks: [] });
+    await store.objects();
+    expect(asked).toEqual(['objects.json']);
+  });
+
+  test('asks again after a failed download', async () => {
+    let broken = true;
+    const boxes = new Uint8Array(encodeBoxes(fillBoxes([])));
+    const { fetcher } = server([], { 'glow.bin': () => (broken ? new Response('no', { status: 404 }) : new Response(gzipSync(boxes))) });
+    const store = new StarStore('data/', fetcher);
+    await expect(store.boxes()).rejects.toThrow('glow.bin: 404');
+    broken = false;
+    expect((await store.boxes()).count).toBe(0);
   });
 });

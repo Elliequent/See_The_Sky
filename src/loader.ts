@@ -3,6 +3,8 @@ import { decode } from './catalogue.ts';
 import type { Catalogue, StarRef, StarSet } from './catalogue.ts';
 import { decodeDust } from './dust.ts';
 import type { Dust } from './dust.ts';
+import { decodeBoxes } from './glow.ts';
+import type { Objects } from './objects.ts';
 import type { Vec3 } from './observer.ts';
 
 const KEEP = 40;
@@ -62,6 +64,21 @@ export class StarStore {
       this.blocks.delete(id);
     }
     return [this.named, this.bright, ...found];
+  }
+
+  /** Starlight added up in boxes, for the glow. */
+  boxes = this.once(async () => decodeBoxes(await unpack(await this.get('glow.bin'))));
+
+  /** Nebulae, galaxies and places to visit. */
+  objects = this.once(async (): Promise<Objects> => JSON.parse(new TextDecoder().decode(await this.get('objects.json'))));
+
+  /** Remembers what was loaded, but not a failure, so asking again tries again. */
+  private once<T>(load: () => Promise<T>): () => Promise<T> {
+    let found: Promise<T> | null = null;
+    return () => (found ??= load().catch((error) => {
+      found = null;
+      throw error;
+    }));
   }
 
   /** The Gaia number of a star that has no name. */

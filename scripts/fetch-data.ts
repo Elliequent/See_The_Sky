@@ -30,6 +30,16 @@ export function validateHip2(text: string): void {
   requireWhole(text.match(/^ *\d+\t/gm)?.length ?? 0, HIP2_ROWS, /\n\r?\n$/.test(text), 'Hipparcos');
 }
 
+const OPEN_NGC = 'https://github.com/mattiaverga/OpenNGC/raw/refs/heads/master/database_files/';
+/** This list is still being improved, so only its smallest believable size is known. */
+const validateOpenNgc = (rows: number) => (text: string): void => {
+  if (!text.startsWith('Name;Type;RA;Dec;Const;MajAx;MinAx;PosAng;B-Mag;V-Mag;')) {
+    throw new Error('OpenNGC: this is not a list of nebulae (the server may have sent an error page)');
+  }
+  const found = text.trimEnd().split('\n').length - 1;
+  if (found < rows) throw new Error(`OpenNGC: download is incomplete (${found} rows)`);
+};
+
 export const SOURCES = [
   {
     file: 'hyg_v41.csv',
@@ -41,6 +51,11 @@ export const SOURCES = [
     url: 'https://vizier.cfa.harvard.edu/viz-bin/asu-tsv?-source=I/311/hip2&-out=HIP&-out=Plx&-out=e_Plx&-out.max=unlimited',
     validate: validateHip2,
   },
+];
+
+export const OBJECT_SOURCES = [
+  { file: 'openngc.csv', url: `${OPEN_NGC}NGC.csv`, validate: validateOpenNgc(13_000) },
+  { file: 'openngc-addendum.csv', url: `${OPEN_NGC}addendum.csv`, validate: validateOpenNgc(50) },
 ];
 
 async function fetchOne({ file, url, validate }: (typeof SOURCES)[number]) {
@@ -63,7 +78,7 @@ async function fetchOne({ file, url, validate }: (typeof SOURCES)[number]) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  const results = await Promise.allSettled(SOURCES.map(fetchOne));
+  const results = await Promise.allSettled([...SOURCES, ...OBJECT_SOURCES].map(fetchOne));
   for (const r of results) {
     if (r.status === 'rejected') {
       console.error(r.reason instanceof Error ? r.reason.message : r.reason);
