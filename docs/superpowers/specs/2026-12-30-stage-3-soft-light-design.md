@@ -1,6 +1,6 @@
 # Stage 3: soft light and Places
 
-Status: waiting for Elaine's approval
+Status: approved by Elaine 2026-12-30
 
 Part of [See the Sky: design](2026-12-28-see-the-sky-design.md). **[Elaine]** = decided by Elaine. **[call]** = proposed by Claude, open to correction.
 
