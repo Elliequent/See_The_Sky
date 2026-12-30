@@ -3,6 +3,7 @@ import { NO_DISTANCE } from '../src/catalogue.ts';
 import type { Catalogue } from '../src/catalogue.ts';
 import * as explore from '../src/explore.ts';
 import { SUGGESTED, canVisit, edgeDirection, seedOf, starAt, surprise, titleOf } from '../src/explore.ts';
+import type { Patch } from '../src/objects.ts';
 import { computeSky } from '../src/sky.ts';
 import { evenDust, indexOf, makeCatalogue, realCatalogue } from './helpers.ts';
 
@@ -49,6 +50,18 @@ describe('destinations', () => {
   test('surprise is always somewhere you can visit', () => {
     const c = makeCatalogue({ pos: [2000, 0, 0] }, { pos: [5, 0, 0] }, { pos: [2000, 0, 0] });
     for (const r of [0, 0.3, 0.6, 0.999]) expect(canVisit(starAt(c, surprise(c, () => r)))).toBe(true);
+  });
+});
+
+describe('nebulae', () => {
+  const orion: Patch = { id: 'NGC1976', name: 'Orion Nebula', kind: 'gas', what: 'Glowing gas', pos: [0, 403, 0], long: 4, wide: 4, tilt: 0, light: 1, source: 'OpenNGC' };
+  test('says how far a nebula is and where that comes from', () => {
+    const c = makeCatalogue({ pos: [0, 200, 0] });
+    expect(explore.describePatch(starAt(c, 0), orion)).toEqual({ fromHere: '1,314 light-years', fromEarth: '1,314 light-years', what: 'Glowing gas', source: 'OpenNGC' });
+    expect(explore.describePatch(starAt(c, 1), orion).fromHere).toBe('662 light-years');
+  });
+  test('gives the distance of galaxies in millions of light-years', () => {
+    expect(explore.describePatch(starAt(makeCatalogue(), 0), { ...orion, pos: [761_000, 0, 0] }).fromHere).toBe('2.5 million light-years');
   });
 });
 

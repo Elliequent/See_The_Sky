@@ -57,6 +57,8 @@ export const BOOST = 3;
 export const FAINTEST = MAG_LIMIT + 2.5 * Math.log10(BOOST);
 
 const DEG = Math.PI / 180;
+/** With a half-length past this (radians) a nebula is all around, not something to point at. */
+export const SURROUNDS = 60 * DEG;
 /** The eye blurs anything smaller to about this size. */
 const SMALLEST = 0.2 * DEG;
 

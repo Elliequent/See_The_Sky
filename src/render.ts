@@ -2,7 +2,9 @@ import {
   AdditiveBlending, BackSide, BufferAttribute, BufferGeometry, Color, Mesh, PerspectiveCamera, Points, Scene,
   ShaderMaterial, SphereGeometry, Vector3, WebGLRenderer,
 } from 'three';
+import { SURROUNDS } from './objects.ts';
 import type { PatchLook } from './objects.ts';
+import { dot } from './observer.ts';
 import type { Frame, Vec3, View } from './observer.ts';
 import { starColour, starLook } from './sky.ts';
 import type { Sky } from './sky.ts';
@@ -65,6 +67,7 @@ export class SkyRenderer {
   private readonly pixelRatio = { value: 1 };
   private frame: Frame = { up: [0, 1, 0], north: [0, 0, -1], east: [1, 0, 0] };
   private sky: Sky | null = null;
+  private looks: PatchLook[] = [];
   private queued = false;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -131,6 +134,7 @@ export class SkyRenderer {
 
   /** Nebulae and galaxies as they look from this place. */
   setPatches(looks: PatchLook[]): void {
+    this.looks = looks;
     this.soft.setPatches(looks);
     this.draw();
   }
@@ -185,6 +189,26 @@ export class SkyRenderer {
   private toCatalogue(w: Vector3): Vec3 {
     const { east, up, north } = this.frame;
     return [0, 1, 2].map((k) => w.x * east[k] + w.y * up[k] - w.z * north[k]) as Vec3;
+  }
+
+  /** The smallest nebula or galaxy at a point on the canvas, as its place in the last setPatches. */
+  pickPatch(px: number, py: number): number | null {
+    const w = new Vector3((px / this.canvas.clientWidth) * 2 - 1, 1 - (py / this.canvas.clientHeight) * 2, 0.5).unproject(this.camera).normalize();
+    if (w.y < 0) return null;
+    const d = this.toCatalogue(w);
+    const slack = (PICK_RADIUS / this.canvas.clientHeight) * this.camera.fov * DEG;
+    let best: number | null = null;
+    this.looks.forEach((p, i) => {
+      if (p.strength === 0 || p.long > SURROUNDS) return;
+      if (Math.acos(Math.max(-1, Math.min(1, dot(d, p.dir)))) > Math.max(slack, p.long)) return;
+      if (best === null || p.long < this.looks[best].long) best = i;
+    });
+    return best;
+  }
+
+  /** How many pixels on the canvas an angle (radians) covers, near the middle. */
+  pixels(angle: number): number {
+    return (Math.tan(Math.min(1.2, angle)) / Math.tan((this.camera.fov * DEG) / 2)) * (this.canvas.clientHeight / 2);
   }
 
   private toWorld(d: Vec3): Vec3 {

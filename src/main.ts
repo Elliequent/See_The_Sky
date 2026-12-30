@@ -3,14 +3,14 @@ import './style.css';
 import { accentFor } from './accent.ts';
 import type { StarSet } from './catalogue.ts';
 import {
-  SUGGESTED, canVisit, describe, distanceFromEarth, edgeDirection, homeText, search, seedOf, starAt, statusText, surprise, titleOf,
+  SUGGESTED, canVisit, describe, describePatch, distanceFromEarth, edgeDirection, homeText, search, seedOf, starAt, statusText, surprise, titleOf, formatDistance,
 } from './explore.ts';
 import type { GlowState, Refusal, Star } from './explore.ts';
 import { GlowMaker } from './glow-maker.ts';
 import { StarStore } from './loader.ts';
-import { lookOf } from './objects.ts';
-import type { Objects } from './objects.ts';
-import { dragView, faceDirection, frameFor, zoomView } from './observer.ts';
+import { SURROUNDS, lookOf } from './objects.ts';
+import type { Landmark, Objects, Patch } from './objects.ts';
+import { normalise, dragView, faceDirection, frameFor, zoomView } from './observer.ts';
 import type { Vec3, View } from './observer.ts';
 import { SkyRenderer } from './render.ts';
 import { computeSky, isSun } from './sky.ts';
@@ -35,6 +35,16 @@ function fail(text: string) {
 canvas.addEventListener('webglcontextlost', () => fail('The sky has stopped drawing.\nWaiting for your graphics to recover…'));
 canvas.addEventListener('webglcontextrestored', () => ($('failure').hidden = true));
 
+/** What the details panel is about. */
+interface Selection {
+  /** Where it is in the sky, or null for a note about the whole sky. */
+  dir: Vec3 | null;
+  /** Its half-size in radians, for the ring round it. */
+  size: number;
+  /** Where "Go to this star" leads. */
+  star: Star | null;
+}
+
 function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
   const { named: c, dust } = store;
   const sun = starAt(c, 0);
@@ -42,7 +52,7 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
   let flipped = false;
   let view: View = { azimuth: 0, altitude: 21, fov: 70 };
   let sky: Sky = computeSky(homeSky, host, dust);
-  let selected: Star | null = null;
+  let selected: Selection | null = null;
   let trip = new AbortController();
   let retry = () => {};
   const maker = new GlowMaker(store);
@@ -51,10 +61,8 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
   let objectsFailed = false;
 
   /** For a star without a distance the position is already a direction, and it is only ever seen from the Sun. */
-  const directionTo = (s: Star): Vec3 => {
-    const d: Vec3 = [s.pos[0] - host.pos[0], s.pos[1] - host.pos[1], s.pos[2] - host.pos[2]];
-    const length = Math.hypot(...d);
-    return [d[0] / length, d[1] / length, d[2] / length];
+  const directionTo = (s: { pos: Vec3 }): Vec3 => {
+    return normalise([s.pos[0] - host.pos[0], s.pos[1] - host.pos[1], s.pos[2] - host.pos[2]]);
   };
 
   /** Marks where the data runs out, on the horizon but clear of the place name and the honesty line. */
@@ -78,12 +86,15 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
   }
 
   function placeMarker() {
-    const at = selected === null ? null : renderer.project(directionTo(selected));
-    $('marker').hidden = !at;
+    const at = selected === null ? null : selected.dir ? renderer.project(selected.dir) : { x: innerWidth / 2, y: innerHeight * 0.25 };
+    const ringed = selected !== null && selected.dir !== null && selected.size < SURROUNDS;
+    $('marker').hidden = !at || !ringed;
     $('details').hidden = !at;
     if (at) {
+      const radius = ringed ? Math.max(17, Math.min(renderer.pixels(selected!.size) + 6, Math.min(innerWidth, innerHeight) / 6)) : 0;
+      $('marker').style.setProperty('--size', `${2 * radius}px`);
       $('marker').style.translate = `${at.x}px ${at.y}px`;
-      placeDetails(at);
+      placeDetails(at, radius);
     }
     placeEdge();
   }
@@ -94,13 +105,14 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
   const sideways = matchMedia('(max-height: 520px) and (min-width: 521px) and (max-width: 960px)');
 
   /** Puts the details beside the star, clear of the name, the dock and the honesty line. */
-  function placeDetails(at: { x: number; y: number }) {
+  function placeDetails(at: { x: number; y: number }, radius: number) {
     const gap = 12;
+    const beyond = radius + 17;
     const panel = $('details');
     const { offsetWidth: w, offsetHeight: h } = panel;
-    const right = at.x + 34 + w + gap <= innerWidth;
-    const left = at.x - 34 - w >= gap;
-    const x = sideways.matches ? innerWidth - w - gap : right ? at.x + 34 : left ? at.x - 34 - w : Math.max(gap, Math.min(at.x - w / 2, innerWidth - w - gap));
+    const right = at.x + beyond + w + gap <= innerWidth;
+    const left = at.x - beyond - w >= gap;
+    const x = sideways.matches ? innerWidth - w - gap : radius === 0 ? Math.max(gap, Math.min(at.x - w / 2, innerWidth - w - gap)) : right ? at.x + beyond : left ? at.x - beyond - w : Math.max(gap, Math.min(at.x - w / 2, innerWidth - w - gap));
     let top = gap;
     let bottom = innerHeight - gap;
     for (const id of ['truth', 'place', 'where', 'dock']) {
@@ -110,7 +122,7 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
       else bottom = Math.min(bottom, box.top - gap);
     }
     // Without room at either side, go below the star, or above it.
-    const beside = right || left ? at.y - 18 : at.y + 24 + h <= bottom ? at.y + 24 : at.y - 24 - h;
+    const beside = right || left ? at.y - 18 : at.y + radius + 7 + h <= bottom ? at.y + radius + 7 : at.y - radius - 7 - h;
     const y = Math.max(top, Math.min(beside, bottom - h));
     panel.style.translate = `${x}px ${y}px`;
   }
@@ -131,14 +143,63 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
     );
   }
 
-  function select(s: Star | null) {
-    selected = s;
-    if (s) {
+  /** Opens the details panel, or closes it. */
+  function show(next: Selection | null, text: { name: string; here?: string; earth?: string; note?: string; source?: string } = { name: '' }) {
+    selected = next;
+    if (next) {
       if (small.matches) $<HTMLDetailsElement>('more').open = false;
+      $('d-name').textContent = text.name;
+      $('d-number').textContent = '';
+      $('d-here').textContent = text.here ?? '';
+      $('d-earth').textContent = text.earth ?? '';
+      $('d-note').textContent = text.note ?? '';
+      $('d-source').textContent = text.source ?? '';
+      $('go').hidden = true;
+      $('d-refusal').textContent = '';
+    }
+    placeMarker();
+  }
+
+  function selectPatch(p: Patch) {
+    const d = describePatch(host, p);
+    show({ dir: directionTo(p), size: lookOf(p, host.pos, dust).long, star: null },
+      { name: p.name, here: `${d.fromHere} away`, earth: isSun(host) ? '' : `${d.fromEarth} from Earth`, note: `${d.what}.`, source: d.source });
+  }
+
+  /** Turns to a direction, rotating the horizon if it is below the ground. */
+  function face(dir: Vec3) {
+    const faced = faceDirection(seedOf(host), flipped, dir, view);
+    if (faced.flipped !== flipped) setHorizon(faced.flipped);
+    // On a phone, aim a little low, which leaves room for the details under it.
+    look(innerWidth <= 760 ? { ...faced.view, altitude: Math.max(-10, faced.view.altitude - 18) } : faced.view);
+  }
+
+  /** Points out what this place is known for, or says why there is nothing to point at. */
+  function showLandmark(l: Landmark) {
+    if (!l.pos) {
+      face(directionTo(sun));
+      show({ dir: null, size: 0, star: null }, { name: l.name, note: l.note });
+      return;
+    }
+    const dir = directionTo({ pos: l.pos });
+    const patch = objects?.patches.find((p) => p.id === l.patch);
+    const size = patch ? lookOf(patch, host.pos, dust).long : 0;
+    face(dir);
+    show({ dir, size, star: null }, {
+      name: l.name,
+      here: l.id === 'edge' || size > SURROUNDS ? '' : `${formatDistance(l.off)} away`,
+      note: l.note, source: l.id === 'edge' ? '' : l.source,
+    });
+  }
+
+  function select(s: Star | null) {
+    const chosen: Selection | null = s && { dir: directionTo(s), size: 0, star: s };
+    show(chosen);
+    if (s) {
       const d = describe(host, s, dust);
       const known = d.fromHere !== 'unknown';
       $('d-name').textContent = titleOf(s);
-      showNumber(s, $('d-number'), () => selected === s);
+      showNumber(s, $('d-number'), () => selected === chosen);
       $('d-here').textContent = known ? `${d.fromHere} away` : 'Distance unknown';
       $('d-earth').textContent = known && !isSun(s) && !isSun(host) ? `${d.fromEarth} from Earth` : '';
       $('d-note').textContent = isSun(s) ? homeText(host, sun, dust) : `Magnitude ${d.magnitude}`;
@@ -163,7 +224,7 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
   }
 
   /** The current sky stays until the new one is complete, so a sky with stars missing is never shown. */
-  async function visit(s: Star) {
+  async function visit(s: Star, landmark?: Landmark) {
     trip.abort();
     delete document.body.dataset.travelling;
     const allowed = canVisit(s);
@@ -180,11 +241,12 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
       const next = computeSky(sources, s, dust);
       delete document.body.dataset.travelling;
       arrive(s, next);
+      if (landmark) showLandmark(landmark);
     } catch (error) {
       if (signal.aborted) return;
       console.error(error);
       delete document.body.dataset.travelling;
-      say('The stars around that place could not be loaded, so you are still where you were.', () => visit(s));
+      say('The stars around that place could not be loaded, so you are still where you were.', () => visit(s, landmark));
     }
   }
 
@@ -272,7 +334,10 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
   canvas.addEventListener('pointerup', (e) => {
     if (!isClick || travelled >= 5) return;
     const k = renderer.pick(e.clientX, e.clientY);
-    select(k === null ? null : starAt(sky.sources[sky.source[k]], sky.row[k]));
+    // Stars come first, because they stand in front of the nebulae.
+    const patch = k === null ? renderer.pickPatch(e.clientX, e.clientY) : null;
+    if (patch !== null) selectPatch(objects!.patches[patch]);
+    else select(k === null ? null : starAt(sky.sources[sky.source[k]], sky.row[k]));
   });
   canvas.addEventListener('lostpointercapture', (e) => pointers.delete(e.pointerId));
   canvas.addEventListener('wheel', (e) => {
@@ -360,7 +425,7 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
 
   $('surprise').addEventListener('click', () => visit(starAt(c, surprise(c, Math.random))));
   $('go').addEventListener('click', () => {
-    if (selected) visit(selected);
+    if (selected?.star) visit(selected.star);
     canvas.focus({ preventScroll: true });
   });
   $('retry').addEventListener('click', () => {
@@ -376,10 +441,7 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
       if (!('travelling' in document.body.dataset)) say(homeText(host, sun, dust));
       return;
     }
-    const faced = faceDirection(seedOf(host), flipped, directionTo(sun), view);
-    if (faced.flipped !== flipped) setHorizon(faced.flipped);
-    // On a phone, aim a little low, which leaves room for the details under the Sun.
-    look(innerWidth <= 760 ? { ...faced.view, altitude: Math.max(-10, faced.view.altitude - 18) } : faced.view);
+    face(directionTo(sun));
     select(sun);
   });
 

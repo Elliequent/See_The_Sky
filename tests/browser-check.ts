@@ -501,6 +501,40 @@ async function insideNebula() {
   assert.deepEqual(problems, []);
 }
 
+/** Andromeda is a real place in the sky, so clicking it says what it is. */
+async function nebulaDetails() {
+  const { page, problems } = await open();
+  await ready(page);
+  await glowing(page);
+  // How far to turn, worked out by the app's own calculations.
+  const turn = await page.evaluate(async () => {
+    const load = (path: string) => import(/* @vite-ignore */ path);
+    const { faceDirection, normalise } = await load('/src/observer.ts');
+    const { patches } = await (await fetch('/data/objects.json')).json();
+    const { pos } = patches.find((p: { name: string }) => p.name === 'Andromeda Galaxy');
+    return faceDirection(0, false, normalise(pos), { azimuth: 0, altitude: 21, fov: 70 });
+  });
+  if (turn.flipped) await page.getByRole('button', { name: 'Rotate horizon' }).click();
+  await page.locator('#sky').focus();
+  const sideways = Math.round(turn.view.azimuth / (5 / Math.cos((21 * Math.PI) / 180)));
+  for (let k = 0; k < sideways; k++) await page.keyboard.press('ArrowRight');
+  const up = Math.round((turn.view.altitude - 21) / 5);
+  for (let k = 0; k < Math.abs(up); k++) await page.keyboard.press(up > 0 ? 'ArrowUp' : 'ArrowDown');
+  let found = false;
+  for (let k = 0; k < 121 && !found; k++) {
+    await page.mouse.click(580 + (k % 11) * 12, 340 + Math.floor(k / 11) * 12);
+    found = (await page.locator('#d-name').textContent()) === 'Andromeda Galaxy';
+  }
+  await snap(page, 'andromeda');
+  assert.ok(found, 'clicking Andromeda should name it');
+  await page.locator('#d-here').getByText(/^2\.5 million light-years away$/).waitFor();
+  await page.locator('#d-source').getByText(/OpenNGC/).waitFor();
+  assert.ok(await page.locator('#go').isHidden(), 'a galaxy cannot be visited');
+  const ring = (await page.locator('#marker').boundingBox())!;
+  assert.ok(ring.width >= 34 && ring.width <= 800 / 3, `the ring should fit the galaxy (${ring.width} wide)`);
+  assert.deepEqual(problems, []);
+}
+
 async function missingData() {
   const { page } = await open((p) => p.route('**/stars.bin', (r) => r.abort()));
   await page.getByText('The star catalogue could not be loaded').waitFor();
@@ -528,10 +562,14 @@ try {
   hostedSite = await preview({ ...site, base: '/See_The_Sky/', preview: { port: 5198, host: '127.0.0.1' } });
   hostedBase = hostedSite.resolvedUrls!.local[0];
   browser = await chromium.launch({ channel: 'msedge', args: ['--enable-unsafe-swiftshader'] });
-  const checks = { mainFlow, starlight, phone, smallScreens, graphicsReset, slowLoad, strayClicks, travelling, edge, changedMind, brokenTrip, glow, glowOrder, glowMissing, insideNebula, hosted, missingData, noGraphics };
-  const results = await Promise.allSettled(Object.values(checks).map((check) => check()));
+  const checks = { mainFlow, starlight, phone, smallScreens, graphicsReset, slowLoad, strayClicks, travelling, edge, changedMind, brokenTrip, glow, glowOrder, glowMissing, insideNebula, nebulaDetails, hosted, missingData, noGraphics };
+  // Names after the command run only those checks.
+  const only = process.argv.slice(2);
+  const chosen = Object.entries(checks).filter(([name]) => !only.length || only.includes(name));
+  assert.ok(chosen.length, 'no check has that name');
+  const results = await Promise.allSettled(chosen.map(([, check]) => check()));
   results.forEach((r, i) => {
-    console.log(`${r.status === 'fulfilled' ? 'PASS' : 'FAIL'} ${Object.keys(checks)[i]}`);
+    console.log(`${r.status === 'fulfilled' ? 'PASS' : 'FAIL'} ${chosen[i][0]}`);
     if (r.status === 'rejected') {
       console.error(r.reason instanceof Error ? r.reason.message : r.reason);
       process.exitCode = 1;

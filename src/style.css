@@ -77,7 +77,7 @@ summary::-webkit-details-marker { display: none; }
 #edge { position: fixed; top: 0; left: 0; width: min(330px, calc(100vw - 28px)); padding-top: 12px; border-top: 3px solid var(--star); text-align: center; font-size: 15px; text-shadow: 0 0 6px #000, 0 0 2px #000; pointer-events: none; }
 
 /* Beside the chosen star. Positioned by script. */
-#marker { position: fixed; top: 0; left: 0; width: 34px; height: 34px; margin: -17px 0 0 -17px; pointer-events: none; border: 1.5px solid var(--star); border-radius: 50%; }
+#marker { position: fixed; top: 0; left: 0; width: var(--size, 34px); height: var(--size, 34px); margin: calc(var(--size, 34px) / -2) 0 0 calc(var(--size, 34px) / -2); pointer-events: none; border: 1.5px solid var(--star); border-radius: 50%; }
 #details { position: fixed; top: 0; left: 0; width: 256px; font-size: 14px; text-shadow: 0 0 6px #000, 0 0 2px #000; pointer-events: none; }
 #details button { pointer-events: auto; text-shadow: none; }
 #details h2 { font-size: 24px; color: var(--star); padding-right: 44px; margin-bottom: 4px; }
