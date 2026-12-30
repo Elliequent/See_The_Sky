@@ -1,19 +1,28 @@
 import { NO_DISTANCE } from './catalogue.ts';
-import type { Catalogue } from './catalogue.ts';
+import type { StarRef, StarSet } from './catalogue.ts';
+import { dimming } from './dust.ts';
+import type { Dust } from './dust.ts';
+import type { Vec3 } from './observer.ts';
 
 /** Faintest star a person can see from a very dark place. */
 export const MAG_LIMIT = 6.5;
 /** The catalogue rounds its magnitudes, so stars exactly at the limit need a little slack. */
 const ROUNDING = 0.002;
 
+/** Dimming in V divided by this is the change in B-V. */
+export const REDDENING = 3.1;
+
 export interface Sky {
-  host: number;
+  sources: StarSet[];
   count: number;
-  /** Catalogue index of each visible star. */
-  index: Uint32Array;
+  /** For each visible star: which of the sources holds it, and its row there. */
+  source: Uint8Array;
+  row: Uint32Array;
   /** Unit vectors, three numbers per star, in catalogue axes. */
   dir: Float32Array;
   mag: Float32Array;
+  /** B-V as seen from here, reddened by dust. */
+  colourIndex: Float32Array;
   omittedNoDistance: number;
   /** Stars at exactly the host's position, so their direction is unknown. */
   omittedCoincident: number;
@@ -23,45 +32,61 @@ export function apparentMag(absMag: number, pc: number): number {
   return absMag + 5 * Math.log10(pc / 10);
 }
 
-export function computeSky(c: Catalogue, host: number): Sky {
-  const index: number[] = [];
+export const isSun = (ref: StarRef) => ref.source === 'named' && ref.row === 0;
+
+export function computeSky(sources: StarSet[], host: StarRef, dust: Dust): Sky {
+  const home = sources.find((s) => s.id === host.source);
+  if (!home) throw new Error('The star to stand by is not loaded');
+  const at: Vec3 = [home.x[host.row], home.y[host.row], home.z[host.row]];
+  const fromSun = isSun(host);
+  const source: number[] = [];
+  const row: number[] = [];
   const dir: number[] = [];
   const mags: number[] = [];
+  const colours: number[] = [];
   let omittedNoDistance = 0;
   let omittedCoincident = 0;
-  const fromSun = host === 0;
-
-  for (let i = 0; i < c.count; i++) {
-    if (i === host) continue;
-    if (c.flags[i] & NO_DISTANCE) {
-      if (fromSun) {
-        index.push(i);
-        dir.push(c.x[i], c.y[i], c.z[i]);
-        mags.push(c.absMag[i]);
-      } else omittedNoDistance++;
-      continue;
-    }
-    const dx = c.x[i] - c.x[host];
-    const dy = c.y[i] - c.y[host];
-    const dz = c.z[i] - c.z[host];
-    const pc = Math.hypot(dx, dy, dz);
-    if (pc === 0) {
-      omittedCoincident++;
-      continue;
-    }
-    const mag = apparentMag(c.absMag[i], pc);
-    if (mag > MAG_LIMIT + ROUNDING) continue;
-    index.push(i);
-    dir.push(dx / pc, dy / pc, dz / pc);
+  const add = (s: number, i: number, x: number, y: number, z: number, mag: number, colour: number) => {
+    source.push(s);
+    row.push(i);
+    dir.push(x, y, z);
     mags.push(mag);
-  }
+    colours.push(colour);
+  };
+
+  sources.forEach((c, s) => {
+    for (let i = 0; i < c.count; i++) {
+      if (c === home && i === host.row) continue;
+      if (c.flags && c.flags[i] & NO_DISTANCE) {
+        if (fromSun) add(s, i, c.x[i], c.y[i], c.z[i], c.absMag[i], c.colourIndex[i]);
+        else omittedNoDistance++;
+        continue;
+      }
+      const dx = c.x[i] - at[0];
+      const dy = c.y[i] - at[1];
+      const dz = c.z[i] - at[2];
+      const pc = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (pc === 0) {
+        omittedCoincident++;
+        continue;
+      }
+      const clear = apparentMag(c.absMag[i], pc);
+      if (clear > MAG_LIMIT + ROUNDING) continue;
+      // Following the line through the dust is slow, so only for stars that could be seen without it.
+      const lost = dimming(dust, at, [c.x[i], c.y[i], c.z[i]]);
+      if (clear + lost > MAG_LIMIT + ROUNDING) continue;
+      add(s, i, dx / pc, dy / pc, dz / pc, clear + lost, c.colourIndex[i] + lost / REDDENING);
+    }
+  });
 
   return {
-    host,
-    count: index.length,
-    index: Uint32Array.from(index),
+    sources,
+    count: row.length,
+    source: Uint8Array.from(source),
+    row: Uint32Array.from(row),
     dir: Float32Array.from(dir),
     mag: Float32Array.from(mags),
+    colourIndex: Float32Array.from(colours),
     omittedNoDistance,
     omittedCoincident,
   };

@@ -5,55 +5,67 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>See the Sky</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23020309'/%3E%3Ccircle cx='8' cy='8' r='3' fill='%23f1c27a'/%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
     <canvas id="sky" tabindex="0" aria-label="The night sky. Drag or use the arrow keys to look around, plus and minus to zoom."></canvas>
     <div id="marker" hidden></div>
 
-    <header inert>
-      <p class="label" id="label" hidden>Night sky from a planet around</p>
+    <p id="edge" hidden>Edge of the map: darkness this way may be missing data, not empty space.</p>
+
+    <section class="where">
+      <p id="label" class="unseen" hidden>Night sky from a planet around</p>
       <h1 id="place">Loading stars…</h1>
-      <div class="find">
-        <input id="search" type="text" role="combobox" aria-label="Find a star to visit" aria-expanded="false"
-          aria-controls="results" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Go to a star" />
-        <button id="surprise" type="button">Surprise me</button>
-        <div id="results" role="listbox" aria-label="Stars" hidden></div>
-      </div>
+      <p id="distance"></p>
+      <p id="number"></p>
       <p id="message" role="status"></p>
-    </header>
+      <button id="retry" type="button" hidden>Try again</button>
+    </section>
 
     <aside id="details" aria-live="polite" hidden>
       <button id="close" type="button" aria-label="Close details">×</button>
       <h2 id="d-name"></h2>
-      <dl>
-        <dt>From here</dt><dd id="d-here"></dd>
-        <dt>From Earth</dt><dd id="d-earth"></dd>
-        <dt>Magnitude here</dt><dd id="d-mag"></dd>
-      </dl>
+      <p id="d-number"></p>
+      <p id="d-here"></p>
+      <p id="d-earth"></p>
+      <p id="d-note"></p>
       <p id="d-source"></p>
       <button id="go" type="button">Go to this star</button>
       <p id="d-refusal"></p>
     </aside>
 
-    <nav inert>
-      <button id="home" type="button">Face the Sun</button>
-      <button id="rotate" type="button">Rotate horizon</button>
-      <button id="about-open" type="button">About</button>
+    <nav class="dock" inert>
+      <div class="find">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="7.5" cy="7.5" r="5.5" /><path d="m12 12 5 5" /></svg>
+        <input id="search" type="text" role="combobox" aria-label="Find a star to visit" aria-expanded="false"
+          aria-controls="results" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Go to a star" />
+        <div id="results" role="listbox" aria-label="Stars" hidden></div>
+      </div>
+      <div class="tools">
+        <button id="home" type="button">Face the Sun</button>
+        <button id="rotate" type="button">Rotate horizon</button>
+        <button id="surprise" type="button">Surprise me</button>
+        <button id="about-open" type="button">About</button>
+      </div>
     </nav>
 
-    <footer>
-      <ul id="notes"></ul>
-      <p id="status"></p>
+    <footer id="truth">
       <p id="simulated"></p>
+      <p id="status"></p>
+      <details id="more" hidden>
+        <summary>What is uncertain here</summary>
+        <ul id="notes"></ul>
+      </details>
     </footer>
 
     <dialog id="about" aria-labelledby="about-title">
       <h2 id="about-title">About this sky</h2>
       <p>Every star here is real. Its position and brightness are worked out from where you are standing, down to the faintest star an eye can see from a very dark place.</p>
       <p>The planet is imagined, and so is its tilt. That is why the horizon is arbitrary, and why you can rotate it to see the other half of the sky. The planet's own sun is never shown.</p>
-      <p>Not shown yet: dust, the Milky Way's glow, nebulae and other galaxies. Far from the Sun, dim nearby stars are missing because this catalogue does not reach them.</p>
+      <p>Dust between the stars dims and reddens them, from a measured map reaching about 4,000 light-years. Past that, no dust is assumed. The map of stars you can visit ends 3,260 light-years from the Sun, and the horizon shows you which way that is when you are close.</p>
+      <p>Not shown yet: the Milky Way's glow, nebulae and other galaxies.</p>
       <h3>Star data</h3>
+      <p>This work has made use of data from the European Space Agency (ESA) mission <a href="https://www.cosmos.esa.int/gaia">Gaia</a> (Data Release 4), processed by the Gaia Data Processing and Analysis Consortium (<a href="https://www.cosmos.esa.int/web/gaia/dpac/consortium">DPAC</a>).</p>
+      <p><a href="https://doi.org/10.5281/zenodo.10658339">Dust map</a> by G. Edenhofer and others (2024), reduced to a coarse grid, licensed <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</p>
       <p><a href="https://github.com/astronexus/HYG-Database">HYG star database v4.1</a> by David Nash, filtered and reformatted, licensed <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. Distance errors from Hipparcos, the New Reduction (F. van Leeuwen, 2007), through VizieR, CDS, Strasbourg. Original observations by ESA's Hipparcos mission.</p>
       <form method="dialog"><button>Close</button></form>
     </dialog>

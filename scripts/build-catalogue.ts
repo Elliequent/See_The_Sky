@@ -1,12 +1,8 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { NO_DISTANCE, encode } from '../src/catalogue.ts';
+import { NO_DISTANCE } from '../src/catalogue.ts';
 import type { Catalogue, StarName } from '../src/catalogue.ts';
 import { GENITIVE } from './constellations.ts';
-import { RAW_DIR, SOURCES } from './fetch-data.ts';
+import type { SkyPosition } from './merge-gaia.ts';
 
-const OUT_DIR = join(import.meta.dirname, '../public/data');
 const NAKED_EYE = 6.5;
 const MAX_ERROR = 0.2;
 const UNKNOWN_DISTANCE = 100_000; // HYG's marker
@@ -43,6 +39,13 @@ function readErrors(tsv: string): Map<number, number> {
   return errors;
 }
 
+function skyPosition(num: (column: string) => number): SkyPosition {
+  const dec = num('dec');
+  const moved = (column: string) => ((num(column) || 0) * YEARS_TO_GAIA) / 3_600_000; // milliarcseconds a year to degrees
+  const ra = num('ra') * 15 + moved('pmra') / Math.max(1e-6, Math.cos((dec * Math.PI) / 180));
+  return { ra: (ra + 360) % 360, dec: dec + moved('pmdec'), mag: num('mag'), group: num('comp_primary') };
+}
+
 function nameStar(get: (column: string) => string): StarName {
   if (get('id') === '0') return { name: 'Sol', aliases: ['Sun', 'Earth'] };
   const bayer = get('bayer').replace(/^[A-Z][a-z]+/, (g) => GREEK[g] ?? g);
@@ -62,12 +65,16 @@ function nameStar(get: (column: string) => string): StarName {
   return { name, aliases };
 }
 
-export function buildCatalogue(hygCsv: string, hip2Tsv: string): Catalogue {
+/** HYG gives positions for the year 2000, Gaia for mid-2017. */
+const YEARS_TO_GAIA = 17.5;
+
+/** The named stars, and where each appears in Gaia's year. */
+export function buildCatalogue(hygCsv: string, hip2Tsv: string): Catalogue & { sky: SkyPosition[] } {
   const errors = readErrors(hip2Tsv);
   const [heading, ...lines] = hygCsv.trimEnd().split(/\r?\n/);
   const column = new Map(splitCsv(heading).map((name, i) => [name, i]));
 
-  const stars: { pos: number[]; absMag: number; ci: number; error: number; flags: number; name: StarName }[] = [];
+  const stars: { pos: number[]; absMag: number; ci: number; error: number; flags: number; name: StarName; sky: SkyPosition }[] = [];
   for (const line of lines) {
     const cells = splitCsv(line);
     const get = (name: string) => (cells[column.get(name)!] ?? '').trim();
@@ -89,10 +96,12 @@ export function buildCatalogue(hygCsv: string, hip2Tsv: string): Catalogue {
       error,
       flags: noDistance ? NO_DISTANCE : 0,
       name: nameStar(get),
+      sky: skyPosition(num),
     });
   }
 
   return {
+    id: 'named',
     count: stars.length,
     x: Float64Array.from(stars, (s) => s.pos[0]),
     y: Float64Array.from(stars, (s) => s.pos[1]),
@@ -102,33 +111,6 @@ export function buildCatalogue(hygCsv: string, hip2Tsv: string): Catalogue {
     distError: Float32Array.from(stars, (s) => s.error),
     flags: Uint8Array.from(stars, (s) => s.flags),
     names: stars.map((s) => s.name),
+    sky: stars.map((s) => s.sky),
   };
-}
-
-function requireCount(what: string, found: number, expected: number) {
-  console.log(`${what}: ${found}`);
-  if (found !== expected) throw new Error(`Expected ${expected} for "${what}" but found ${found}`);
-}
-
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  const [hyg, hip2] = await Promise.all(SOURCES.map(async ({ file, validate }) => {
-    const text = await readFile(join(RAW_DIR, file), 'utf8');
-    validate(text);
-    return text;
-  }));
-  const c = buildCatalogue(hyg, hip2);
-  let noDistance = 0;
-  let visible = 0;
-  for (let i = 1; i < c.count; i++) {
-    const unknown = (c.flags[i] & NO_DISTANCE) !== 0;
-    if (unknown) noDistance++;
-    const mag = unknown ? c.absMag[i] : c.absMag[i] + 5 * Math.log10(Math.hypot(c.x[i], c.y[i], c.z[i]) / 10);
-    if (mag <= NAKED_EYE + 0.002) visible++; // HYG rounds its magnitudes
-  }
-  console.log(`Stars kept: ${c.count}`);
-  requireCount('Visible from Earth but distance unknown', noDistance, 206);
-  requireCount('Visible from Earth', visible, 8920);
-  await mkdir(OUT_DIR, { recursive: true });
-  await writeFile(join(OUT_DIR, 'stars.bin'), new Uint8Array(encode(c)));
-  await writeFile(join(OUT_DIR, 'names.json'), JSON.stringify(c.names));
 }

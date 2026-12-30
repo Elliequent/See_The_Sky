@@ -1,0 +1,83 @@
+import { blocksFor, decodeBlock } from './blocks.ts';
+import { decode } from './catalogue.ts';
+import type { Catalogue, StarRef, StarSet } from './catalogue.ts';
+import { decodeDust } from './dust.ts';
+import type { Dust } from './dust.ts';
+import type { Vec3 } from './observer.ts';
+
+const KEEP = 40;
+const BRIGHT = 'bright/all';
+
+/** Opens gzip. Leaves anything else alone, because some web hosts have already opened it. */
+export async function unpack(buf: ArrayBuffer): Promise<ArrayBuffer> {
+  const [a, b] = new Uint8Array(buf);
+  if (a !== 0x1f || b !== 0x8b) return buf;
+  return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+}
+
+/** Fetches stars as places need them. */
+export class StarStore {
+  named!: Catalogue;
+  dust!: Dust;
+  private bright!: StarSet;
+  private available = new Set<string>();
+  /** Most recently used last. */
+  private readonly blocks = new Map<string, StarSet>();
+  private readonly base: string;
+  private readonly fetcher: typeof fetch;
+
+  constructor(base: string, fetcher: typeof fetch = (...args) => fetch(...args)) {
+    this.base = base;
+    this.fetcher = fetcher;
+  }
+
+  get blocksInMemory(): number {
+    return this.blocks.size;
+  }
+
+  /** What every place needs: named stars, dust, the list of blocks and the bright stars. */
+  async start(): Promise<void> {
+    const [stars, names, dust, index, bright] = await Promise.all([
+      this.get('stars.bin'), this.get('names.bin').then(unpack), this.get('dust.bin').then(unpack),
+      this.get('blocks/index.json'), this.block(BRIGHT),
+    ]);
+    const text = (b: ArrayBuffer) => JSON.parse(new TextDecoder().decode(b));
+    this.named = decode(stars, text(names));
+    this.dust = decodeDust(dust);
+    this.available = new Set(text(index));
+    this.bright = bright;
+  }
+
+  /** Every star that could be seen from a place. Rejects rather than leaving some out. */
+  async around(place: Vec3, signal: AbortSignal): Promise<StarSet[]> {
+    const wanted = blocksFor(place).map((b) => `${b.tier}/${b.key}`).filter((p) => p !== BRIGHT && this.available.has(p));
+    const found = await Promise.all(wanted.map((p) => this.blocks.get(p) ?? this.block(p, signal)));
+    signal.throwIfAborted();
+    for (const set of found) {
+      this.blocks.delete(set.id);
+      this.blocks.set(set.id, set);
+    }
+    for (const id of this.blocks.keys()) {
+      if (this.blocks.size <= KEEP) break;
+      this.blocks.delete(id);
+    }
+    return [this.named, this.bright, ...found];
+  }
+
+  /** The Gaia number of a star that has no name. */
+  async idOf(ref: StarRef): Promise<string> {
+    const ids = await this.get(`blocks/${ref.source}.ids`);
+    if (ids.byteLength % 8 !== 0 || ref.row * 8 >= ids.byteLength) throw new Error('Star numbers are damaged');
+    return `Gaia DR4 ${new DataView(ids).getBigUint64(ref.row * 8, true)}`;
+  }
+
+  private async block(path: string, signal?: AbortSignal): Promise<StarSet> {
+    return { id: path, ...decodeBlock(await this.get(`blocks/${path}.bin`, signal)) };
+  }
+
+  private async get(path: string, signal?: AbortSignal): Promise<ArrayBuffer> {
+    const response = await this.fetcher(`${this.base}${path}`, { signal });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return response.arrayBuffer();
+  }
+}

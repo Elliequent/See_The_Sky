@@ -44,9 +44,11 @@ async function litPixels(page: Page, shot: Buffer) {
   }, shot.toString('base64'));
 }
 const snap = (page: Page, name: string) => page.screenshot({ path: join(OUT, `${name}.png`) });
+const arrived = (page: Page) => page.waitForSelector('body:not([data-travelling])');
 const visit = async (page: Page, name: string) => {
   await page.getByRole('combobox').fill(name);
   await page.keyboard.press('Enter');
+  await arrived(page);
 };
 const place = (page: Page) => page.locator('#place').textContent();
 
@@ -73,7 +75,7 @@ async function mainFlow() {
   await page.getByRole('button', { name: 'Face the Sun' }).click();
   await page.getByText(/The Sun is visible from here/).waitFor();
   await page.mouse.click(640, 400);
-  await page.locator('#details').getByRole('heading', { name: 'Sol' }).waitFor();
+  await page.locator('#details').getByRole('heading', { name: 'The Sun' }).waitFor();
   await snap(page, 'sirius-sun');
 
   await page.getByRole('combobox').fill('zzzzz');
@@ -88,8 +90,9 @@ async function mainFlow() {
   assert.ok(!before.equals(await snap(page, 'alpha-centauri-right')), 'arrow keys should look around');
 
   await visit(page, 'Betelgeuse');
-  await page.getByText(/incomplete: dim nearby stars/).waitFor();
+  await page.getByText('Measured sky', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Surprise me' }).click();
+  await arrived(page);
   assert.notEqual(await place(page), 'Betelgeuse');
   const still = await snap(page, 'surprise');
   await page.keyboard.press('ArrowLeft');
@@ -105,20 +108,22 @@ async function glare(page: Page) {
   const lit = await page.evaluate(async () => {
     const load = (path: string) => import(/* @vite-ignore */ path);
     const { SkyRenderer } = await load('/src/render.ts');
-    const { decode } = await load('/src/catalogue.ts');
+    const { StarStore } = await load('/src/loader.ts');
     const { computeSky } = await load('/src/sky.ts');
     const { faceDirection, frameFor } = await load('/src/observer.ts');
-    const c = decode(await (await fetch('/data/stars.bin')).arrayBuffer(), await (await fetch('/data/names.json')).json());
+    const store = new StarStore('/data/');
+    await store.start();
+    const c = store.named;
     const find = (name: string) => c.names.findIndex((n: { name: string }) => n.name === name);
     const host = find('Rigil Kentaurus');
-    const sky = computeSky(c, host);
-    const k = sky.index.indexOf(find('Toliman'));
+    const sky = computeSky([c], { source: 'named', row: host }, store.dust);
+    const k = sky.row.indexOf(find('Toliman'));
     const faced = faceDirection(host, false, [...sky.dir.slice(k * 3, k * 3 + 3)], { azimuth: 0, altitude: 0, fov: 70 });
     const canvas = document.createElement('canvas');
     canvas.style.cssText = 'position:fixed;top:0;left:0;width:800px;height:600px;z-index:99';
     document.body.append(canvas);
     const r = new SkyRenderer(canvas);
-    r.setSky(c, sky, frameFor(host, faced.flipped));
+    r.setSky(sky, frameFor(host, faced.flipped));
     r.setView(faced.view);
     return new Promise<number>((done) => requestAnimationFrame(() => {
       const copy = new OffscreenCanvas(canvas.width, canvas.height).getContext('2d')!;
@@ -145,9 +150,69 @@ async function phone() {
   await page.getByRole('button', { name: 'Face the Sun' }).click();
   await page.locator('#details').waitFor();
   await snap(page, 'phone-details');
-  const [panel, footer, header] = await Promise.all(['#details', 'footer', 'header'].map((s) => page.locator(s).boundingBox()));
-  assert.ok(panel!.y + panel!.height <= footer!.y, 'the details must not cover the status lines');
-  assert.ok(header!.y + header!.height <= panel!.y, 'the details must not cover the search');
+  assert.deepEqual(problems, []);
+}
+
+/** The colour of the interface comes from the star, and nothing overlaps, even with long names on small screens. */
+/** Small screens, with everything open at once. */
+async function smallScreens() {
+  const { page, problems } = await open();
+  await ready(page);
+  const apart = async (a: string, b: string, when: string) => {
+    const [p, q] = [(await page.locator(a).boundingBox())!, (await page.locator(b).boundingBox())!];
+    assert.ok(p.x + p.width <= q.x + 1 || q.x + q.width <= p.x + 1 || p.y + p.height <= q.y + 1 || q.y + q.height <= p.y + 1, `${a} should not cover ${b} ${when}`);
+  };
+  for (const size of [{ width: 740, height: 360 }, { width: 640, height: 360 }, { width: 568, height: 320 }, { width: 360, height: 640 }]) {
+    const when = `at ${size.width} by ${size.height}`;
+    await page.setViewportSize(size);
+    await visit(page, '26 Cephei');
+    await apart('.dock', '#distance', when);
+    await apart('.dock', '#place', when);
+    await page.getByText('What is uncertain here').click();
+    await page.getByRole('button', { name: 'Face the Sun' }).click();
+    await page.locator('#details').waitFor();
+    await snap(page, `small-${size.width}`);
+    for (const other of ['.dock', '#place', '#truth']) await apart('#details', other, when);
+    const box = (await page.locator('#details').boundingBox())!;
+    assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= size.width && box.y + box.height <= size.height, `details should fit ${when}`);
+    await page.keyboard.press('Escape');
+  }
+  assert.deepEqual(problems, []);
+}
+
+async function starlight() {
+  const { page, problems } = await open();
+  await ready(page);
+  const accent = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--star'));
+  await visit(page, 'Betelgeuse');
+  const orange = await accent();
+  await visit(page, 'Rigel');
+  assert.notEqual(orange, await accent(), 'the accent should follow the star');
+  assert.ok(await page.evaluate(() => document.fonts.check('16px "Instrument Sans Variable"', 'Betelgeuse')), 'the font should load from the site');
+
+  const parts = ['#place', '.dock', '#details', '#truth', '#marker'];
+  for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 780 }, { width: 360, height: 640 }]) {
+    await page.setViewportSize(size);
+    for (const name of ['Zubeneschamali', 'Ras Elased Australis', 'Betelgeuse']) {
+      await visit(page, name);
+      await page.getByRole('button', { name: 'Face the Sun' }).click();
+      await page.locator('#details').waitFor();
+      const where = `${name} at ${size.width}x${size.height}`;
+      const boxes = await Promise.all(parts.map((p) => page.locator(p).boundingBox()));
+      boxes.forEach((a, i) => {
+        assert.ok(a!.x >= 0 && a!.y >= 0 && a!.x + a!.width <= size.width + 0.5 && a!.y + a!.height <= size.height + 0.5, `${parts[i]} should stay on screen: ${where}`);
+        boxes.slice(i + 1).forEach((b, j) => {
+          const apart = a!.x + a!.width <= b!.x || b!.x + b!.width <= a!.x || a!.y + a!.height <= b!.y || b!.y + b!.height <= a!.y;
+          assert.ok(apart, `${parts[i]} and ${parts[i + 1 + j]} should not overlap: ${where}`);
+        });
+      });
+    }
+    await snap(page, `starlight-${size.width}`);
+  }
+  await page.getByRole('combobox').focus();
+  const list = await page.locator('#results').boundingBox();
+  assert.ok(list!.y >= 0, 'the whole list of stars should fit on a small screen');
+  await snap(page, 'starlight-search');
   assert.deepEqual(problems, []);
 }
 
@@ -176,11 +241,11 @@ async function slowLoad() {
     await r.continue();
   }));
   await page.getByText('Loading stars').waitFor();
-  assert.ok(await page.locator('header').evaluate((e) => (e as HTMLElement).inert), 'controls should wait for the stars');
+  assert.ok(await page.locator('.dock').evaluate((e) => (e as HTMLElement).inert), 'controls should wait for the stars');
   release();
   await ready(page);
-  assert.equal(await place(page), 'Sol');
-  assert.ok(!(await page.locator('header').evaluate((e) => (e as HTMLElement).inert)));
+  assert.equal(await place(page), 'The Sun');
+  assert.ok(!(await page.locator('.dock').evaluate((e) => (e as HTMLElement).inert)));
 }
 
 /** Right-clicks and two-finger pinches must not select a star. */
@@ -198,6 +263,136 @@ async function strayClicks() {
   await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: points.slice(0, 1) });
   await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   assert.ok(await page.locator('#details').isHidden(), 'a two-finger tap should not select');
+}
+
+/** Stars arrive as places need them. A new sky appears only when it is complete. */
+async function travelling() {
+  // The built app, because the development one carries extra code that people never download.
+  const { page, problems } = await open(undefined, undefined, hostedBase);
+  let bytes = 0;
+  page.on('response', async (r) => {
+    const { length } = await r.body().catch(() => Buffer.alloc(0));
+    bytes += length; // after the wait, so downloads that overlap are all counted
+  });
+  /** Every visit has to stay under 20 MB, the first of them being Earth. */
+  const weigh = async (what: string) => {
+    await page.waitForTimeout(500);
+    console.log(`     ${what}: ${(bytes / 1e6).toFixed(1)} MB`);
+    assert.ok(bytes > 1e6 && bytes < 20e6, `${what} should need under 20 MB, not ${bytes}`);
+    bytes = 0;
+  };
+  await page.reload();
+  await ready(page);
+  await weigh('opening the app');
+  const started = Date.now();
+  await visit(page, 'Deneb');
+  assert.equal(await place(page), 'Deneb');
+  const took = Date.now() - started;
+  console.log(`     arriving took ${took} ms`);
+  assert.ok(took < 3000, `arriving took ${took} ms`);
+  await weigh('visiting Deneb');
+
+  // Click about until something without a name turns up.
+  let found = false;
+  for (let k = 0; k < 400 && !found; k++) {
+    await page.mouse.click(300 + (k % 25) * 28, 60 + Math.floor(k / 25) * 28);
+    found = (await page.locator('#d-name').textContent()) === 'Unnamed star' && await page.locator('#details').isVisible();
+    if (found && await page.locator('#go').isHidden()) found = false;
+  }
+  assert.ok(found, 'some stars should have no name');
+  await page.locator('#d-number').getByText(/^Gaia DR4 \d{10,}$/).waitFor();
+  await snap(page, 'unnamed');
+  await page.getByRole('button', { name: 'Go to this star' }).click();
+  await arrived(page);
+  assert.equal(await place(page), 'Unnamed star');
+  await page.locator('#number').getByText(/^Gaia DR4 \d{10,}$/).waitFor();
+  await snap(page, 'unnamed-visit');
+  assert.deepEqual(problems, []);
+}
+
+/** The end of the data is marked on the horizon, in the direction away from the Sun. */
+async function edge() {
+  const { page, problems } = await open();
+  await ready(page);
+  const marker = page.locator('#edge');
+  /** Looks right round the horizon and counts the views that show the marker. */
+  const lookRound = async (check?: () => Promise<void>) => {
+    for (let k = 0; k < 20; k++) await page.keyboard.press('ArrowDown');
+    for (let k = 0; k < 5; k++) await page.keyboard.press('ArrowUp');
+    let shown = 0;
+    for (let k = 0; k < 74; k++) {
+      await page.keyboard.press('ArrowRight');
+      if (await marker.isHidden()) continue;
+      if (shown++ % 4 === 0) await check?.();
+    }
+    return shown;
+  };
+  for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 780 }, { width: 360, height: 640 }]) {
+    await page.setViewportSize(size);
+    await visit(page, '26 Cephei');
+    await page.getByText('Near the edge of the map').waitFor();
+    await page.getByRole('button', { name: 'Face the Sun' }).click();
+    assert.ok(await marker.isHidden(), 'the edge is not towards home');
+    await page.keyboard.press('Escape');
+    const shown = await lookRound(async () => {
+      const at = (await marker.boundingBox())!;
+      assert.ok(at.x >= 0 && at.x + at.width <= size.width && at.y >= 0, `the marker should stay on screen at ${size.width}`);
+      for (const other of ['#place', '.dock', '#truth']) {
+        const b = (await page.locator(other).boundingBox())!;
+        assert.ok(at.x + at.width <= b.x || b.x + b.width <= at.x || at.y + at.height <= b.y || b.y + b.height <= at.y, `the marker should not cover ${other} at ${size.width}`);
+      }
+      await snap(page, `edge-${size.width}`);
+    });
+    assert.ok(shown > 2 && shown < 40, `the marker belongs in one direction (${shown} of 74 views)`);
+    assert.equal(await marker.textContent(), 'Edge of the map: darkness this way may be missing data, not empty space.');
+  }
+  await visit(page, 'Sigma Cygni');
+  await page.getByText('is beyond the edge of the map').waitFor();
+  assert.equal(await place(page), '26 Cephei', 'a star just past the edge cannot be visited');
+  await visit(page, 'Betelgeuse');
+  assert.equal(await lookRound(), 0, 'Betelgeuse is well inside the map');
+  assert.deepEqual(problems, []);
+}
+
+async function changedMind() {
+  const { page } = await open();
+  await ready(page);
+  let release = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  let holding = true;
+  await page.route('**/blocks/**', async (r) => {
+    if (holding) await held;
+    await r.continue().catch(() => {});
+  });
+  await page.getByRole('combobox').fill('Deneb');
+  await page.keyboard.press('Enter');
+  await page.getByText('Travelling to Deneb').waitFor();
+  assert.equal(await place(page), 'The Sun', 'the old sky stays until the new one is complete');
+  await page.getByRole('button', { name: 'Face the Sun' }).click();
+  assert.equal(await page.locator('#message').textContent(), 'Travelling to Deneb…', 'the trip is still what is happening');
+  await snap(page, 'travelling');
+  holding = false;
+  await visit(page, 'Betelgeuse');
+  release();
+  await page.waitForTimeout(500);
+  assert.equal(await place(page), 'Betelgeuse', 'the second choice wins');
+}
+
+async function brokenTrip() {
+  const { page } = await open();
+  await ready(page);
+  const sky = await litPixels(page, await snap(page, 'broken-before'));
+  await page.route('**/blocks/**', (r) => r.abort());
+  await visit(page, 'Deneb');
+  await page.getByText('could not be loaded, so you are still where you were').waitFor();
+  assert.equal(await place(page), 'The Sun');
+  await page.waitForTimeout(600);
+  assert.equal(await litPixels(page, await snap(page, 'broken-trip')), sky, 'the old sky should be untouched');
+  await page.unroute('**/blocks/**');
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await arrived(page);
+  assert.equal(await place(page), 'Deneb');
+  assert.ok(await page.getByRole('button', { name: 'Try again' }).isHidden());
 }
 
 /** The built site, served from a sub-folder as a web host might. */
@@ -237,7 +432,7 @@ try {
   hostedSite = await preview({ ...site, base: '/See_The_Sky/', preview: { port: 5198, host: '127.0.0.1' } });
   hostedBase = hostedSite.resolvedUrls!.local[0];
   browser = await chromium.launch({ channel: 'msedge', args: ['--enable-unsafe-swiftshader'] });
-  const checks = { mainFlow, phone, graphicsReset, slowLoad, strayClicks, hosted, missingData, noGraphics };
+  const checks = { mainFlow, starlight, phone, smallScreens, graphicsReset, slowLoad, strayClicks, travelling, edge, changedMind, brokenTrip, hosted, missingData, noGraphics };
   const results = await Promise.allSettled(Object.values(checks).map((check) => check()));
   results.forEach((r, i) => {
     console.log(`${r.status === 'fulfilled' ? 'PASS' : 'FAIL'} ${Object.keys(checks)[i]}`);

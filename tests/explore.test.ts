@@ -1,10 +1,16 @@
 import { describe, expect, test } from 'vitest';
 import { NO_DISTANCE } from '../src/catalogue.ts';
-import { SUGGESTED, canVisit, describe as describeStar, homeText, search, statusText, surprise } from '../src/explore.ts';
+import type { Catalogue } from '../src/catalogue.ts';
+import * as explore from '../src/explore.ts';
+import { SUGGESTED, canVisit, edgeDirection, seedOf, starAt, surprise, titleOf } from '../src/explore.ts';
 import { computeSky } from '../src/sky.ts';
-import { indexOf, makeCatalogue, realCatalogue } from './helpers.ts';
+import { evenDust, indexOf, makeCatalogue, realCatalogue } from './helpers.ts';
 
-const real = realCatalogue();
+const real = await realCatalogue();
+const clear = evenDust(0);
+const search = (c: Catalogue, query: string, limit?: number) => explore.search(c, clear, query, limit);
+const describeStar = (c: Catalogue, host: number, i: number, dust = clear) => explore.describe(starAt(c, host), starAt(c, i), dust);
+const homeText = (c: Catalogue, host: number, dust = clear) => explore.homeText(starAt(c, host), starAt(c, 0), dust);
 
 describe('search', () => {
   const c = makeCatalogue({ pos: [1, 0, 0], name: 'Alta' }, { pos: [2, 0, 0], name: 'Altair' }, { pos: [3, 0, 0], name: 'Big Alta' });
@@ -30,30 +36,53 @@ describe('search', () => {
 
 describe('destinations', () => {
   test('every suggestion exists and can be visited', () => {
-    for (const name of SUGGESTED) expect(canVisit(real, indexOf(real, name)), name).toBe(true);
+    for (const name of SUGGESTED) expect(canVisit(starAt(real, indexOf(real, name))), name).toBe(true);
   });
   test('gives the reason when a star cannot be visited', () => {
     const c = makeCatalogue(
       { pos: [1001, 0, 0] }, { pos: [100, 0, 0], error: 0.21 }, { pos: [1, 0, 0], flags: NO_DISTANCE }, { pos: [100, 0, 0], error: NaN });
-    expect([1, 2, 3, 4].map((i) => canVisit(c, i))).toEqual(['too-far', 'too-uncertain', 'no-distance', true]);
+    expect([1, 2, 3, 4].map((i) => canVisit(starAt(c, i)))).toEqual(['too-far', 'too-uncertain', 'no-distance', true]);
+  });
+  test('exactly 20% uncertain is still allowed, however it was stored', () => {
+    expect(canVisit(starAt(makeCatalogue({ pos: [9, 0, 0], error: 0.2 }), 1))).toBe(true);
   });
   test('surprise is always somewhere you can visit', () => {
     const c = makeCatalogue({ pos: [2000, 0, 0] }, { pos: [5, 0, 0] }, { pos: [2000, 0, 0] });
-    for (const r of [0, 0.3, 0.6, 0.999]) expect(canVisit(c, surprise(c, () => r))).toBe(true);
+    for (const r of [0, 0.3, 0.6, 0.999]) expect(canVisit(starAt(c, surprise(c, () => r)))).toBe(true);
   });
 });
 
 describe('what the screen says', () => {
-  const status = (c: typeof real, host: number) => statusText(c, computeSky(c, host));
+  const status = (c: typeof real, host: number) => explore.statusText(starAt(c, host), computeSky([c], { source: 'named', row: host }, clear));
   test('never claims simulated stars', () => expect(status(real, 0).simulated).toBe('Simulated stars: 0%'));
-  test('admits when nearby dim stars are missing', () => {
-    expect(status(real, indexOf(real, 'Sirius')).status).toBe('Measured sky');
-    expect(status(real, indexOf(real, 'Betelgeuse')).status).toBe('Measured sky, incomplete: dim nearby stars are missing from this catalogue');
+  test('says when the edge of the map is near', () => {
+    const c = makeCatalogue({ pos: [0, 749, 0] }, { pos: [0, 0, 751] });
+    expect(status(c, 0).status).toBe('Measured sky');
+    expect(status(c, 1).status).toBe('Measured sky');
+    expect(status(c, 2).status).toBe('Near the edge of the map');
+    const warning = 'Bright stars are reliable here, but which dim stars are close by is only approximate.';
+    expect(status(c, 1).notes).not.toContain(warning);
+    expect(status(c, 2).notes).toContain(warning);
+  });
+  test('the edge lies directly away from the Sun', () => {
+    expect(edgeDirection([0, 749, 0])).toBeNull();
+    expect(edgeDirection([0, 0, 0])).toBeNull();
+    expect(edgeDirection([0, 0, -751])).toEqual([0, 0, -1]);
+    const d = edgeDirection([500, 500, 500])!;
+    expect(Math.hypot(...d)).toBeCloseTo(1, 9);
+    expect(d[0]).toBeGreaterThan(0);
+  });
+  test('gives uncertainty in light-years as well as percent', () => {
+    const c = makeCatalogue({ pos: [100, 0, 0], error: 0.1 });
+    expect(status(c, 1).notes).toContain('Distance to this star is uncertain by about 10%, or 32.6 light-years.');
+    expect(describeStar(c, 0, 1).source).toContain('uncertain by about 10%, or 32.6 light-years');
   });
   test('gives the uncertainty and what was left out', () => {
     const notes = status(real, indexOf(real, 'Betelgeuse')).notes.join(' | ');
     expect(notes).toContain('uncertain by about 13%');
-    expect(notes).toContain('206 stars');
+    const unknown = real.flags.reduce((n, f) => n + (f & NO_DISTANCE), 0);
+    expect(unknown).toBeGreaterThan(0);
+    expect(notes).toContain(`${unknown} star`);
     const c = makeCatalogue({ pos: [2, 0, 0], error: NaN }, { pos: [2, 0, 0] });
     const other = status(c, 1).notes.join(' | ');
     expect(other).toContain('uncertainty not recorded');
@@ -62,7 +91,6 @@ describe('what the screen says', () => {
   });
   test('describes a star', () => {
     const d = describeStar(real, 0, indexOf(real, 'Sirius'));
-    expect(d.name).toBe('Sirius');
     expect(d.fromHere).toBe('8.6 light-years');
     expect(d.magnitude).toBe('-1.4');
     expect(d.source).toContain('measured');
@@ -81,6 +109,11 @@ describe('what the screen says', () => {
     const c = makeCatalogue({ pos: [5, 0, 0] }, { pos: [5.01, 0, 0] });
     expect(describeStar(c, 1, 2).fromHere).toBe('2,063 times the Earth–Sun distance');
   });
+  test('a very exact distance is not called uncertain by zero', () => {
+    const c = makeCatalogue({ pos: [5, 0, 0], error: 0.0001 });
+    expect(describeStar(c, 0, 1).source).toContain('distance uncertain by less than 1% (');
+    expect(status(c, 1).notes[0]).toBe('Distance to this star is uncertain by less than 1%.');
+  });
   test('close companions are not zero light-years away', () => {
     const d = describeStar(real, indexOf(real, 'Rigil Kentaurus'), indexOf(real, 'Toliman'));
     expect(d.fromHere).toMatch(/times the Earth–Sun distance/);
@@ -88,6 +121,22 @@ describe('what the screen says', () => {
   test('a star with no distance says so', () => {
     const c = makeCatalogue({ pos: [1, 0, 0], absMag: 4, flags: NO_DISTANCE });
     expect(describeStar(c, 0, 1)).toMatchObject({ fromHere: 'unknown', fromEarth: 'unknown', magnitude: '4.0' });
+  });
+  test('a star without a name is called that, and credited to Gaia', () => {
+    const c = { ...makeCatalogue({ pos: [5, 0, 0] }), id: 'near/0_0_0', names: undefined, flags: undefined };
+    const star = starAt(c, 1);
+    expect(titleOf(star)).toBe('Unnamed star');
+    expect(titleOf(starAt(real, 0))).toBe('The Sun');
+    expect(explore.describe(starAt(real, 0), star, clear).source).toContain('Gaia DR4');
+    expect(seedOf(star)).not.toBe(seedOf({ source: 'near/0_0_1', row: 1 }));
+    expect(seedOf({ source: 'named', row: 7 })).toBe(7);
+  });
+  test('brightness and the way home allow for dust', () => {
+    const c = makeCatalogue({ pos: [15, 0, 0] });
+    const dust = evenDust(0.5);
+    expect(Number(describeStar(c, 1, 0, dust).magnitude)).toBeCloseTo(Number(describeStar(c, 1, 0).magnitude) + 7.5, 0);
+    expect(homeText(c, 1)).toMatch(/visible/);
+    expect(homeText(c, 1, dust)).toMatch(/too faint/);
   });
   test('says whether home is visible', () => {
     expect(homeText(real, 0)).toMatch(/You are home/);

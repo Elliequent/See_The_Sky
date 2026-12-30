@@ -2,6 +2,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { decode } from '../src/catalogue.ts';
 import type { Catalogue } from '../src/catalogue.ts';
+import { unpack } from '../src/loader.ts';
+import type { Dust } from '../src/dust.ts';
 
 export interface Star { pos: [number, number, number]; absMag?: number; ci?: number; error?: number; flags?: number; name?: string; aliases?: string[] }
 
@@ -9,6 +11,7 @@ export interface Star { pos: [number, number, number]; absMag?: number; ci?: num
 export function makeCatalogue(...rest: Star[]): Catalogue {
   const s: Star[] = [{ pos: [0, 0, 0], absMag: 4.85, error: 0, name: 'Sol', aliases: ['Sun'] }, ...rest];
   return {
+    id: 'named',
     count: s.length,
     x: Float64Array.from(s, (a) => a.pos[0]),
     y: Float64Array.from(s, (a) => a.pos[1]),
@@ -21,11 +24,15 @@ export function makeCatalogue(...rest: Star[]): Catalogue {
   };
 }
 
-export function realCatalogue(): Catalogue {
+/** The same thin dust everywhere, in magnitudes per parsec. */
+export const evenDust = (perParsec: number): Dust => ({ size: [40, 40, 40], cell: 10, scale: perParsec, values: new Uint8Array(64_000).fill(255) });
+
+export async function realCatalogue(): Promise<Catalogue> {
   const dir = join(import.meta.dirname, '../public/data');
   if (!existsSync(join(dir, 'stars.bin'))) throw new Error('Star data is missing: run npm run data');
   const bytes = new Uint8Array(readFileSync(join(dir, 'stars.bin')));
-  return decode(bytes.buffer as ArrayBuffer, JSON.parse(readFileSync(join(dir, 'names.json'), 'utf8')));
+  const names = new TextDecoder().decode(await unpack(new Uint8Array(readFileSync(join(dir, 'names.bin'))).buffer as ArrayBuffer));
+  return decode(bytes.buffer as ArrayBuffer, JSON.parse(names));
 }
 
 export function indexOf(c: Catalogue, name: string): number {

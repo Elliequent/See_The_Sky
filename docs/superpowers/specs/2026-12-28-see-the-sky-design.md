@@ -72,13 +72,15 @@ Gaia measures direction superbly but distance less well, and the error grows wit
 
 | Distance from the Sun | Keep stars down to |
 |---|---|
-| 0 to 100 pc | everything passing the quality cut |
+| 0 to 100 pc | magnitude 13, with a distance error under 5% for those dimmer than 7 **[Elaine, approved 2026-12-28]** |
 | 100 to 1,050 pc | magnitude 7 (dimmer than the Sun, which is 4.8) |
 | 1,050 to 5,000 pc | magnitude 1 (visible from far away) |
 
-A trial count on a roughly 1-in-1,000 sample of DR4 suggests **15 to 30 million stars** in total. At about 16 bytes each, that is roughly 250 to 500 MB of prepared files. Dim red dwarfs beyond 100 pc are omitted, so a handful of very faint neighbours may be missing there.
+A trial count on a roughly 1-in-1,000 sample of DR4 suggested 15 to 30 million stars in total. The finished map holds **22.6 million stars** in about 410 MB of prepared files. Dim red dwarfs beyond 100 pc are omitted, so a handful of very faint neighbours may be missing there.
 
-**Loading:** stars are split into spatial blocks, grouped by true brightness. For each visit the browser loads only blocks containing stars that could be visible: dim stars from nearby, bright stars from far away. Target: under 20 MB per visit. **[call]**
+**Loading:** stars are split into spatial blocks, grouped by true brightness. For each visit the browser loads only blocks containing stars that could be visible: dim stars from nearby, bright stars from far away. Target: under 20 MB per visit. **[call]** Measured: about 16 MB to open the app, then 11 MB at most for each trip in a sample of 3,100 stars.
+
+**Destinations:** any suitable star can be visited by clicking it. Search covers named stars only, because most Gaia stars have just a number. **[Elaine, approved 2026-12-28]**
 
 ## Drawing the sky
 
@@ -119,6 +121,13 @@ Each stage ends with something usable.
 2. **Full Milky Way neighbourhood:** Gaia data, block loading, dust, the edge.
 3. **Soft light:** Milky Way glow, nebulae, nearby galaxies as objects.
 4. **Other galaxies:** Large Magellanic Cloud, then Andromeda, with labels.
+
+## Ideas for later stages
+
+Wanted by Elaine, 2026-12-29. Details still to be designed and approved.
+
+- **Places menu:** a menu of areas of the galaxy to explore, including the galactic centre. **[Elaine]** Each area puts you on a real star there, as everywhere else. Opened with a visible "Places" button or the M key, not Tab, which keyboard users need for moving between buttons. **[Elaine]** Suggested for stage 3, starting with places inside the map: Hyades, Pleiades, Taurus dark clouds, Orion Nebula, edge of the map. **[call]**
+- **Galactic centre:** a special destination in stage 4, by one of the stars whose orbits around the black hole Sagittarius A* have been measured. **[Elaine]** Most of the sky there would be simulated, because dust hides the core from Gaia. It would be the one exception to "real data only in the Milky Way", labelled like the other galaxies, with the simulated percentage always shown.
 
 ## How we know it is right
 
