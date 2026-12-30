@@ -16,7 +16,7 @@ Two mock-ups show the look: [soft light](https://claude.ai/artifact/MfZJdsjsTmAv
 
 - Every sky has the glow, worked out for the star you are standing by. It is drawn at 3 times the measured light, in the stars' own colours turned up. **[Elaine]**
 - There is no brightness slider in the app. **[call]**
-- On arrival the stars appear first. The glow fades in when it is ready, about 3 seconds later on Elaine's PC. **[call]**
+- On arrival the stars appear first. The glow fades in when it is ready, a few seconds later on Elaine's PC. **[call]**
 - The status line reads "Measured sky, with its glow and colours turned up."
 
 ### Nebulae and galaxies
@@ -58,7 +58,7 @@ Two mock-ups show the look: [soft light](https://claude.ai/artifact/MfZJdsjsTmAv
 | Prepare a finished glow picture per place | Quick, but works only for the landmarks | Rejected: you can visit any star |
 | **Add stars up into boxes beforehand; the browser adds up the boxes** | Slightly less exact | **Picked [call]**, after a trial |
 
-**The trial.** Boxes 50 parsecs wide (100 beyond 1,250 parsecs) hold the light of all the stars in about 1 MB. Skies from the Sun, near Gaia BH1 and beside the Orion Nebula each took 2.6 to 2.7 seconds. Compared with adding up every star, total light was within 2%. In the brighter parts of the sky the typical difference was 3 to 5%, and 14% or less for nine-tenths of it.
+**The trial.** Boxes 50 parsecs wide (100 beyond 1,250 parsecs) hold the light of the stars in about 1 MB. Bright and named stars are always loaded, so they are added one by one. Skies from the Sun, near Gaia BH1 and beside the Orion Nebula each took under 4 seconds, even with other work running. Compared with adding up every star, total light was within 2%. In the brighter parts of the sky the typical difference was 3 to 5%, and 14% or less for nine-tenths of it.
 
 The look of nebulae (soft patches) and the Places menu (star map) were chosen from mock-ups.
 
