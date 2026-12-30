@@ -8,7 +8,7 @@ Markers: **[Elaine]** = decided by Elaine. **[call]** = proposed by Claude, open
 
 A browser project that shows the night sky as a person would see it from a planet around another star. Pick a star, sit under its sky, look around.
 
-The value is realism: "this is what you would see", not a light show.
+The value is a real sky that makes you say "ooh". It does not have to be strictly realistic: a bit of spectacle is expected. **[Elaine, 2026-12-30]** The rule for that: **turn up what is real, never add what isn't**. Glow and colour may be stronger than the eye would see, but they start from measured stars and objects, and the app says they are turned up. **[call]**
 
 ## Goals
 
@@ -25,7 +25,7 @@ The value is realism: "this is what you would see", not a light show.
 - Detailed planets, moons, weather, daytime, passage of time **[call]**
 - Light-travel time: every star is shown where the catalogue places it **[call]**
 
-**It has failed if** someone mistakes missing or simulated data for a measured sky, or if the sky is made prettier at the cost of truth.
+**It has failed if** someone mistakes missing or simulated data for a measured sky, or if something that isn't there is added to make the sky prettier.
 
 ## Approaches considered
 
@@ -85,10 +85,10 @@ A trial count on a roughly 1-in-1,000 sample of DR4 suggested 15 to 30 million s
 ## Drawing the sky
 
 - **Brightness:** calculated from true brightness, distance and dust. Cut-off is magnitude 6.5, a very dark site.
-- **Colour:** from measured Gaia colour, corrected for dust. Kept subtle, as the eye sees little colour in faint stars.
+- **Colour:** from measured Gaia colour, corrected for dust. Subtle for single stars. The Milky Way glow uses the same star colours, turned up.
 - **Dust:** Edenhofer et al. (2024) 3D map, reduced to a small grid. Past its limit, no dust is assumed, and the information panel says so.
-- **Milky Way glow:** the summed light of catalogued stars too faint to see individually. It uses a separate low-resolution light map built from all Gaia stars passing the quality cut, including those not kept individually. It will be dimmer and patchier than reality, and the app says so.
-- **Nebulae:** a curated list of about 50 with measured position, size, distance and brightness. Shown as soft, mostly grey patches with no invented detail, and only when visible to the eye.
+- **Milky Way glow:** the summed light of catalogued stars too faint to see individually. It uses a separate low-resolution light map built from all Gaia stars passing the quality cut, including those not kept individually. Left as measured it is dim and patchy, so it is brightened and its colours strengthened. **[Elaine, 2026-12-30]** The status line says so. The mock-up uses about 3 times the measured light. **[call]**
+- **Nebulae:** a curated list of about 50 with measured position, size, distance and brightness. Shown as soft patches with no invented detail, in their real colours turned up (glowing gas is pink). **[call]**
 - **Galaxies as objects:** Andromeda, Triangulum and both Magellanic Clouds, as soft patches at measured position, size, tilt and brightness.
 
 ## Visiting other galaxies
