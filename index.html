@@ -33,12 +33,17 @@
       <p id="d-refusal"></p>
     </aside>
 
+    <dialog id="menu" tabindex="-1" aria-label="Places"></dialog>
+
     <nav class="dock" inert>
-      <div class="find">
-        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="7.5" cy="7.5" r="5.5" /><path d="m12 12 5 5" /></svg>
-        <input id="search" type="text" role="combobox" aria-label="Find a star to visit" aria-expanded="false"
-          aria-controls="results" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Go to a star" />
-        <div id="results" role="listbox" aria-label="Stars" hidden></div>
+      <div class="pills">
+        <div class="find">
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="7.5" cy="7.5" r="5.5" /><path d="m12 12 5 5" /></svg>
+          <input id="search" type="text" role="combobox" aria-label="Find a star to visit" aria-expanded="false"
+            aria-controls="results" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Go to a star" />
+          <div id="results" role="listbox" aria-label="Stars" hidden></div>
+        </div>
+        <button id="places" type="button" aria-expanded="false" aria-controls="menu" aria-keyshortcuts="M">Places</button>
       </div>
       <div class="tools">
         <button id="home" type="button">Face the Sun</button>
@@ -62,11 +67,15 @@
       <p>Every star here is real. Its position and brightness are worked out from where you are standing, down to the faintest star an eye can see from a very dark place.</p>
       <p>The planet is imagined, and so is its tilt. That is why the horizon is arbitrary, and why you can rotate it to see the other half of the sky. The planet's own sun is never shown.</p>
       <p>Dust between the stars dims and reddens them, from a measured map reaching about 4,000 light-years. Past that, no dust is assumed. The map of stars you can visit ends 3,260 light-years from the Sun, and the horizon shows you which way that is when you are close.</p>
-      <p>Not shown yet: the Milky Way's glow, nebulae and other galaxies.</p>
+      <p>The Milky Way's glow is the added-up light of 22 million measured stars too faint to see one by one, worked out for where you stand. Nebulae and galaxies are at their measured places and sizes, as soft shapes without their fine detail. Very small ones look a little larger, as the eye blurs them. Pink is glowing gas, blue is dust lit by stars, and blue-green is gas thrown off by a dying star.</p>
+      <p>The glow is shown three times as bright as measured. Faint nebulae are turned up too, but bright nebulae and galaxies are held back so the stars still show. All their colours are turned up. This is a fun tool, so it turns up what is real, but never adds what isn't.</p>
       <h3>Star data</h3>
       <p>This work has made use of data from the European Space Agency (ESA) mission <a href="https://www.cosmos.esa.int/gaia">Gaia</a> (Data Release 4), processed by the Gaia Data Processing and Analysis Consortium (<a href="https://www.cosmos.esa.int/web/gaia/dpac/consortium">DPAC</a>).</p>
       <p><a href="https://doi.org/10.5281/zenodo.10658339">Dust map</a> by G. Edenhofer and others (2024), reduced to a coarse grid, licensed <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</p>
       <p><a href="https://github.com/astronexus/HYG-Database">HYG star database v4.1</a> by David Nash, filtered and reformatted, licensed <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. Distance errors from Hipparcos, the New Reduction (F. van Leeuwen, 2007), through VizieR, CDS, Strasbourg. Original observations by ESA's Hipparcos mission.</p>
+      <h3>Nebulae, galaxies and places</h3>
+      <p><a href="https://github.com/mattiaverga/OpenNGC">OpenNGC</a> by Mattia Verga, filtered and reformatted, licensed <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. It draws on the NASA/IPAC Extragalactic Database (NED), HyperLeda, the SIMBAD database at CDS, Strasbourg, and NASA's HEASARC.</p>
+      <p>Distances come from Gaia Data Release 4, SIMBAD and published papers. Click a nebula or galaxy to see its source.</p>
       <form method="dialog"><button>Close</button></form>
     </dialog>
 

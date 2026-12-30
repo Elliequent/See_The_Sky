@@ -1,9 +1,11 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Block } from '../src/blocks.ts';
 import { decode } from '../src/catalogue.ts';
 import type { Catalogue } from '../src/catalogue.ts';
 import { unpack } from '../src/loader.ts';
 import type { Dust } from '../src/dust.ts';
+import type { Vec3 } from '../src/observer.ts';
 
 export interface Star { pos: [number, number, number]; absMag?: number; ci?: number; error?: number; flags?: number; name?: string; aliases?: string[] }
 
@@ -39,4 +41,17 @@ export function indexOf(c: Catalogue, name: string): number {
   const i = c.names.findIndex((n) => n.name === name);
   if (i < 0) throw new Error(`${name} is not in the catalogue`);
   return i;
+}
+
+/** Stars as a block holds them: position, true brightness, colour. */
+export function block(...stars: [Vec3, number, number?][]): Block {
+  return {
+    count: stars.length,
+    x: Float64Array.from(stars, ([p]) => p[0]),
+    y: Float64Array.from(stars, ([p]) => p[1]),
+    z: Float64Array.from(stars, ([p]) => p[2]),
+    absMag: Float32Array.from(stars, (s) => s[1]),
+    colourIndex: Float32Array.from(stars, (s) => s[2] ?? 0.5),
+    distError: new Float32Array(stars.length),
+  };
 }

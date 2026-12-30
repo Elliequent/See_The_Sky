@@ -102,3 +102,23 @@ describe('loading a place', () => {
     expect(await store.idOf({ source: 'bright/all', row: 0 })).toBe('Gaia DR4 2225621781859988736');
   });
 });
+
+describe('loading the extras', () => {
+  test('downloads objects once', async () => {
+    const { asked, fetcher } = server([], { 'objects.json': () => Response.json({ patches: [], landmarks: [] }) });
+    const store = new StarStore('data/', fetcher);
+    expect(await store.objects()).toEqual({ patches: [], landmarks: [] });
+    await store.objects();
+    expect(asked).toEqual(['objects.json']);
+  });
+
+  test('asks again after a failed download', async () => {
+    let broken = true;
+    const boxes = new Uint8Array([1, 2, 3]);
+    const { fetcher } = server([], { 'glow.bin': () => (broken ? new Response('no', { status: 404 }) : new Response(gzipSync(boxes))) });
+    const store = new StarStore('data/', fetcher);
+    await expect(store.glowFile()).rejects.toThrow('glow.bin: 404');
+    broken = false;
+    expect(new Uint8Array(await store.glowFile())).toEqual(boxes);
+  });
+});

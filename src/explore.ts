@@ -2,6 +2,7 @@ import { NO_DISTANCE } from './catalogue.ts';
 import type { Catalogue, StarRef, StarSet } from './catalogue.ts';
 import { dimming } from './dust.ts';
 import type { Dust } from './dust.ts';
+import type { Patch } from './objects.ts';
 import type { Vec3 } from './observer.ts';
 import { MAG_LIMIT, apparentMag, isSun } from './sky.ts';
 import type { Sky } from './sky.ts';
@@ -112,7 +113,9 @@ export function surprise(c: Catalogue, random: () => number): number {
   return 0;
 }
 
-export function statusText(host: Star, sky: Sky): { status: string; simulated: string; notes: string[] } {
+export type GlowState = 'working' | 'shown' | 'failed';
+
+export function statusText(host: Star, sky: Sky, glow: GlowState, objectsLoaded: boolean): { status: string; simulated: string; notes: string[] } {
   const home = isSun(host);
   const notes: string[] = [];
   if (!home) {
@@ -135,16 +138,23 @@ export function statusText(host: Star, sky: Sky): { status: string; simulated: s
   }
   const nearEdge = edgeDirection(host.pos) !== null;
   if (nearEdge) notes.push('Bright stars are reliable here, but which dim stars are close by is only approximate.');
+  const where = nearEdge ? 'Near the edge of the map' : 'Measured sky';
+  const status = {
+    working: `${where}. Adding the Milky Way's glow…`,
+    shown: `${where}, with its glow and colours turned up.`,
+    failed: `${where}. The Milky Way's glow could not be loaded.`,
+  }[glow];
   return {
-    status: nearEdge ? 'Near the edge of the map' : 'Measured sky',
+    status: objectsLoaded ? status : `${status} Nebulae and galaxies could not be loaded.`,
     simulated: 'Simulated stars: 0%',
     notes,
   };
 }
 
-function formatDistance(pc: number): string {
+export function formatDistance(pc: number): string {
   const ly = pc * LY_PER_PC;
   if (ly < 0.1) return `${Math.round(pc * AU_PER_PC).toLocaleString('en')} times the Earth–Sun distance`;
+  if (ly >= 1e6) return `${(ly / 1e6).toFixed(1)} million light-years`;
   return `${ly < 100 ? ly.toFixed(1) : Math.round(ly).toLocaleString('en')} light-years`;
 }
 
@@ -181,6 +191,11 @@ export function describe(host: Star, s: Star, dust: Dust) {
     magnitude: magnitudeFrom(host, s, dust).toFixed(1),
     source: sourceText(host, s),
   };
+}
+
+export function describePatch(host: Star, p: Patch) {
+  const away = Math.hypot(p.pos[0] - host.pos[0], p.pos[1] - host.pos[1], p.pos[2] - host.pos[2]);
+  return { fromHere: formatDistance(away), fromEarth: formatDistance(Math.hypot(...p.pos)), what: p.what, source: p.source };
 }
 
 export function homeText(host: Star, sun: Star, dust: Dust): string {
