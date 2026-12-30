@@ -535,6 +535,142 @@ async function nebulaDetails() {
   assert.deepEqual(problems, []);
 }
 
+type Spot = { id: string; group: string; name: string; note: string; pos: number[] | null; star: { name: string | null } };
+const spots = (page: Page): Promise<Spot[]> => page.evaluate(async () => (await (await fetch('/data/objects.json')).json()).landmarks);
+type Box = { x: number; y: number; width: number; height: number };
+const overlap = (a: Box, b: Box) => a.x + a.width > b.x + 1 && b.x + b.width > a.x + 1 && a.y + a.height > b.y + 1 && b.y + b.height > a.y + 1;
+const within = (a: Box, size: { width: number; height: number }) => a.x >= 0 && a.y >= 0 && a.x + a.width <= size.width + 0.5 && a.y + a.height <= size.height + 0.5;
+const showGroup = (page: Page, group: string) => page.locator(`[data-group="${group}"]`).click();
+
+/** Every landmark can be reached, and says what it is without covering anything. */
+async function landmarks() {
+  const tour = async (size: { width: number; height: number }, half: number) => {
+    const { page, problems } = await open(undefined, size);
+    await ready(page);
+    const all = (await spots(page)).filter((_, i) => i % 2 === half);
+    for (const l of all) {
+      const where = `${l.id} at ${size.width}`;
+      await page.getByRole('button', { name: 'Places', exact: true }).click();
+      await showGroup(page, l.group);
+      await page.locator(`.list [data-go="${l.id}"]`).click();
+      await arrived(page);
+      assert.equal(await place(page), l.star.name ?? 'Unnamed star', where);
+      assert.equal(await page.locator('#d-name').textContent(), l.name, where);
+      assert.equal(await page.locator('#d-note').textContent(), l.note, where);
+      const panel = (await page.locator('#details').boundingBox())!;
+      assert.ok(within(panel, size), `the note should be on screen: ${where}`);
+      for (const other of ['#place', '.dock', '#truth']) assert.ok(!overlap(panel, (await page.locator(other).boundingBox())!), `the note should not cover ${other}: ${where}`);
+      const ring = await page.locator('#marker').boundingBox();
+      const surrounded = l.id === 'orion' || l.id === 'namerica';
+      assert.equal(ring !== null, l.pos !== null && !surrounded, `a ring only where there is something to point at: ${where}`);
+      if (ring) assert.ok(within(ring, size), `the ring should be on screen: ${where}`);
+      await page.waitForTimeout(450);
+      await snap(page, `landmark-${l.id}-${size.width}`);
+    }
+    assert.deepEqual(problems, []);
+  };
+  await Promise.all([0, 1].flatMap((half) => [tour({ width: 1280, height: 800 }, half), tour({ width: 390, height: 780 }, half)]));
+}
+
+/** The star map: nothing overlaps, and the keyboard is enough. */
+async function places() {
+  const layout = async (size: { width: number; height: number }) => {
+    const { page, problems } = await open(undefined, size);
+    await ready(page);
+    const all = await spots(page);
+    // Somewhere that is not on the list, so that it needs a pin of its own.
+    await visit(page, 'Alnitak');
+    const bar = (await page.locator('.dock').boundingBox())!;
+    for (const b of await page.locator('.dock button, .find').all()) {
+      const box = (await b.boundingBox())!;
+      assert.ok(box.x >= bar.x && box.x + box.width <= bar.x + bar.width, `the dock should hold its buttons at ${size.width}`);
+    }
+    await page.getByRole('button', { name: 'Places', exact: true }).click();
+    for (const group of ['clusters', 'nebulae', 'stars', 'wonders']) {
+      const when = `${group} at ${size.width} by ${size.height}`;
+      await showGroup(page, group);
+      const names = all.filter((l) => l.group === group);
+      for (const l of names) {
+        const line = page.locator(`.list [data-go="${l.id}"]`);
+        await line.hover();
+        assert.ok(within((await line.boundingBox())!, size), `${l.id} should be on screen: ${when}`);
+        if (size.width > 1000 && l !== names[0]) continue;
+        const pin = await page.locator(`.pin[data-go="${l.id}"] span`).boundingBox();
+        assert.ok(pin && within(pin, size), `the name ${l.id} should show on the map: ${when}`);
+      }
+      const labels = page.locator('.pin span:visible, .toward, #simulated, .groups button');
+      const boxes = await labels.evaluateAll((es) => es.map((e) => {
+        const { x, y, width, height } = e.getBoundingClientRect();
+        return { x, y, width, height, text: e.textContent! };
+      }));
+      boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => assert.ok(!overlap(a, b), `"${a.text}" and "${b.text}" overlap: ${when}`)));
+      if (size.width > 1000) for (const l of names) assert.ok(boxes.some((b) => b.text === l.name), `${l.name} should be named on the map`);
+      assert.ok(boxes.some((b) => b.text === 'You are here'), `you should be on the map: ${when}`);
+      await snap(page, `places-${group}-${size.width}`);
+    }
+    const [list, dock] = [(await page.locator('.list').boundingBox())!, (await page.locator('.dock').boundingBox())!];
+    assert.ok(list.height > 90 && !overlap(list, dock), `the list should be usable at ${size.width}`);
+    assert.ok(await page.locator('.list button', { hasText: 'Coming later' }).isDisabled());
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.getElementById('menu')!.scrollWidth <= innerWidth), 'no sideways scrolling');
+    assert.deepEqual(problems, []);
+  };
+  const keyboard = async () => {
+    const { page, problems } = await open();
+    await ready(page);
+    const menu = page.locator('#menu');
+    await page.getByRole('combobox').fill('');
+    await page.keyboard.press('m');
+    assert.equal(await page.getByRole('combobox').inputValue(), 'm', 'm should be typed while searching');
+    assert.ok(await menu.isHidden());
+    await page.getByRole('combobox').fill('');
+    await page.locator('#sky').focus();
+    await page.keyboard.press('Control+m');
+    assert.ok(await menu.isHidden(), 'M with Ctrl belongs to the browser');
+    await page.getByRole('button', { name: 'About' }).click();
+    await page.keyboard.press('m');
+    assert.ok(await menu.isHidden(), 'M should wait until About is closed');
+    await page.keyboard.press('Escape');
+
+    const focused = () => page.evaluate(() => document.activeElement!.id || document.activeElement!.textContent);
+    await page.keyboard.press('m');
+    assert.equal(await focused(), 'Clusters');
+    await page.keyboard.press('Escape');
+    assert.ok(await menu.isHidden());
+    assert.equal(await focused(), 'places');
+    await page.keyboard.press('m');
+    await page.keyboard.press('m');
+    assert.ok(await menu.isHidden(), 'M should close it too');
+    await page.keyboard.press('m');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    assert.equal(await focused(), 'Nebulae');
+    for (let k = 0; k < 2; k++) await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await arrived(page);
+    assert.equal(await page.locator('#d-name').textContent(), 'Taurus dark clouds');
+    assert.equal(await focused(), 'sky');
+    await page.keyboard.press('m');
+    assert.equal(await focused(), 'Nebulae', 'it should open where you are');
+    await page.getByRole('button', { name: 'Face the Sun' }).click();
+    assert.ok(await menu.isHidden(), 'using the sky should bring it back');
+    await page.keyboard.press('m');
+    await page.locator('.list button', { hasText: 'The Sun' }).click();
+    await arrived(page);
+    assert.equal(await place(page), 'The Sun');
+    assert.deepEqual(problems, []);
+  };
+  const broken = async () => {
+    const { page } = await open((p) => p.route('**/objects.json', (r) => r.abort()));
+    await ready(page);
+    await page.keyboard.press('m');
+    await page.getByText('The list of places could not be loaded.', { exact: true }).waitFor();
+    await page.unroute('**/objects.json');
+    await page.locator('#menu').getByRole('button', { name: 'Try again' }).click();
+    await page.locator('.list button', { hasText: 'Hyades' }).waitFor();
+  };
+  await Promise.all([keyboard(), broken(), ...[[1280, 800], [390, 780], [360, 640], [740, 360], [568, 320]].map(([width, height]) => layout({ width, height }))]);
+}
+
 async function missingData() {
   const { page } = await open((p) => p.route('**/stars.bin', (r) => r.abort()));
   await page.getByText('The star catalogue could not be loaded').waitFor();
@@ -562,7 +698,7 @@ try {
   hostedSite = await preview({ ...site, base: '/See_The_Sky/', preview: { port: 5198, host: '127.0.0.1' } });
   hostedBase = hostedSite.resolvedUrls!.local[0];
   browser = await chromium.launch({ channel: 'msedge', args: ['--enable-unsafe-swiftshader'] });
-  const checks = { mainFlow, starlight, phone, smallScreens, graphicsReset, slowLoad, strayClicks, travelling, edge, changedMind, brokenTrip, glow, glowOrder, glowMissing, insideNebula, nebulaDetails, hosted, missingData, noGraphics };
+  const checks = { mainFlow, starlight, phone, smallScreens, graphicsReset, slowLoad, strayClicks, travelling, edge, changedMind, brokenTrip, glow, glowOrder, glowMissing, insideNebula, nebulaDetails, landmarks, places, hosted, missingData, noGraphics };
   // Names after the command run only those checks.
   const only = process.argv.slice(2);
   const chosen = Object.entries(checks).filter(([name]) => !only.length || only.includes(name));

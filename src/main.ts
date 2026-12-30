@@ -12,6 +12,7 @@ import { SURROUNDS, lookOf } from './objects.ts';
 import type { Landmark, Objects, Patch } from './objects.ts';
 import { normalise, dragView, faceDirection, frameFor, zoomView } from './observer.ts';
 import type { Vec3, View } from './observer.ts';
+import { createPlaces } from './places.ts';
 import { SkyRenderer } from './render.ts';
 import { computeSky, isSun } from './sky.ts';
 import type { Sky } from './sky.ts';
@@ -225,6 +226,7 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
 
   /** The current sky stays until the new one is complete, so a sky with stars missing is never shown. */
   async function visit(s: Star, landmark?: Landmark) {
+    places.close();
     trip.abort();
     delete document.body.dataset.travelling;
     const allowed = canVisit(s);
@@ -261,19 +263,29 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
     showStatus();
   }
 
+  const places = createPlaces({
+    menu: $('menu'), button: $('places'), canvas, sun, stars: store.everywhere,
+    state: () => ({ landmarks: objects?.landmarks ?? null, failed: objectsFailed, host }),
+    go: visit,
+    retry: () => showObjects(),
+  });
+
   /** Nebulae and galaxies. If they could not be loaded, every arrival tries again. */
   function showObjects() {
     const draw = () => renderer.setPatches(objects!.patches.map((p) => lookOf(p, host.pos, dust)));
     if (objects) return draw();
+    objectsFailed = false;
+    places.refresh();
     store.objects().then((found) => {
       objects = found;
-      objectsFailed = false;
       draw();
       showStatus();
+      places.refresh();
     }).catch((error) => {
       console.error(error);
       objectsFailed = true;
       showStatus();
+      places.refresh();
     });
   }
 
@@ -349,6 +361,11 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
 
   addEventListener('keydown', (e) => {
     if (e.target === input || $<HTMLDialogElement>('about').open || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key.toLowerCase() === 'm' || (places.isOpen && e.key === 'Escape')) {
+      if (!e.repeat) places.toggle();
+      return;
+    }
+    if (places.isOpen) return;
     const step = canvas.clientHeight / 14;
     const moves: Record<string, () => View> = {
       ArrowLeft: () => dragView(view, step, 0, canvas.clientHeight),
@@ -423,6 +440,8 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
     }
   });
 
+  // These act on the sky, so they bring it back.
+  document.querySelector('.tools')!.addEventListener('click', () => places.close(), { capture: true });
   $('surprise').addEventListener('click', () => visit(starAt(c, surprise(c, Math.random))));
   $('go').addEventListener('click', () => {
     if (selected?.star) visit(selected.star);

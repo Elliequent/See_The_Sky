@@ -33,12 +33,17 @@
       <p id="d-refusal"></p>
     </aside>
 
+    <dialog id="menu" aria-label="Places"></dialog>
+
     <nav class="dock" inert>
-      <div class="find">
-        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="7.5" cy="7.5" r="5.5" /><path d="m12 12 5 5" /></svg>
-        <input id="search" type="text" role="combobox" aria-label="Find a star to visit" aria-expanded="false"
-          aria-controls="results" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Go to a star" />
-        <div id="results" role="listbox" aria-label="Stars" hidden></div>
+      <div class="pills">
+        <div class="find">
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="7.5" cy="7.5" r="5.5" /><path d="m12 12 5 5" /></svg>
+          <input id="search" type="text" role="combobox" aria-label="Find a star to visit" aria-expanded="false"
+            aria-controls="results" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Go to a star" />
+          <div id="results" role="listbox" aria-label="Stars" hidden></div>
+        </div>
+        <button id="places" type="button" aria-expanded="false" aria-controls="menu" aria-keyshortcuts="M">Places</button>
       </div>
       <div class="tools">
         <button id="home" type="button">Face the Sun</button>
