@@ -1,20 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { Block } from '../src/blocks.ts';
 import { decodeBoxes, encodeBoxes, fillBoxes } from '../src/glow.ts';
 import type { Vec3 } from '../src/observer.ts';
-
-/** Stars as a block holds them: position, true brightness, colour. */
-function block(...stars: [Vec3, number, number?][]): Block {
-  return {
-    count: stars.length,
-    x: Float64Array.from(stars, ([p]) => p[0]),
-    y: Float64Array.from(stars, ([p]) => p[1]),
-    z: Float64Array.from(stars, ([p]) => p[2]),
-    absMag: Float32Array.from(stars, (s) => s[1]),
-    colourIndex: Float32Array.from(stars, (s) => s[2] ?? 0.5),
-    distError: new Float32Array(stars.length),
-  };
-}
+import { block } from './helpers.ts';
 
 const centre = (b: ReturnType<typeof fillBoxes>, i: number) => [b.x[i], b.y[i], b.z[i]];
 

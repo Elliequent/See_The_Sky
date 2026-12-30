@@ -1,5 +1,10 @@
 import type { Block } from './blocks.ts';
+import { NO_DISTANCE } from './catalogue.ts';
+import type { StarSet } from './catalogue.ts';
+import { dimming, toGalactic } from './dust.ts';
+import type { Dust } from './dust.ts';
 import type { Vec3 } from './observer.ts';
+import { MAG_LIMIT, REDDENING, apparentMag, starColour } from './sky.ts';
 
 /**
  * The light of the dimmer stars, added up in boxes, because there are far too many to send one by one.
@@ -153,4 +158,129 @@ export function decodeBoxes(buf: ArrayBuffer): Boxes {
     Float32Array.from(keys, (_, i) => 2 ** ((bytes[i] * 256 + bytes[n + i]) / LIGHT_STEPS + LIGHT_LOW)),
     Float32Array.from(keys, (_, i) => bytes[2 * n + i] / COLOUR_STEPS + COLOUR_LOW),
   );
+}
+
+/** The finished map covers the whole sky, half a degree to a step. Row 0 is the north galactic pole; longitude grows along each row. */
+export const MAP_WIDTH = 720;
+export const MAP_HEIGHT = 360;
+/** How finely the eye can tell faint light apart, in degrees. */
+const BLUR = 1;
+/** Boxes that look wider than this (in radians) are split up, so that they don't show as squares. */
+const FINEST = 0.03;
+const MOST_PARTS = 8;
+
+/** Dimmer stars that are drawn one by one from here, so their light must come out of the boxes. */
+export interface Visible {
+  x: Float32Array;
+  y: Float32Array;
+  z: Float32Array;
+  absMag: Float32Array;
+  colourIndex: Float32Array;
+}
+
+const TINTS = Array.from({ length: 301 }, (_, i) => {
+  const [r, g, b] = starColour(i / 100 - 0.5);
+  const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return [r / l, g / l, b / l];
+});
+/** A star's colour as red, green and blue, always equally bright. */
+export function tintOf(colourIndex: number): number[] {
+  const bv = Number.isNaN(colourIndex) ? USUAL_COLOUR : colourIndex;
+  return TINTS[Math.max(0, Math.min(300, Math.round((bv + 0.5) * 100)))];
+}
+
+const rowWidth = (row: number) => Math.sin(((row + 0.5) / MAP_HEIGHT) * Math.PI);
+
+/** Turns light collected in each pixel into light per square degree, softened as the eye sees it. */
+export function spread(sum: Float32Array): Float32Array {
+  const perDegree = MAP_HEIGHT / 180;
+  const across = new Float32Array(sum.length);
+  for (let y = 0; y < MAP_HEIGHT; y++) {
+    // Near the poles a degree covers many more columns.
+    const width = Math.min(MAP_WIDTH, (BLUR * perDegree) / rowWidth(y));
+    const reach = Math.min(MAP_WIDTH / 2 - 1, Math.ceil(3 * width));
+    const weights = Array.from({ length: 2 * reach + 1 }, (_, k) => Math.exp(-((k - reach) ** 2) / (2 * width ** 2)));
+    const area = weights.reduce((a, b) => a + b, 0) * (rowWidth(y) / perDegree ** 2);
+    for (let x = 0; x < MAP_WIDTH; x++) {
+      const from = 3 * (y * MAP_WIDTH + x);
+      if (sum[from] === 0 && sum[from + 1] === 0 && sum[from + 2] === 0) continue;
+      for (let k = 0; k <= 2 * reach; k++) {
+        const to = 3 * (y * MAP_WIDTH + ((x + k - reach + MAP_WIDTH) % MAP_WIDTH));
+        const w = weights[k] / area;
+        across[to] += sum[from] * w;
+        across[to + 1] += sum[from + 1] * w;
+        across[to + 2] += sum[from + 2] * w;
+      }
+    }
+  }
+  const out = new Float32Array(sum.length);
+  const reach = Math.ceil(3 * BLUR * perDegree);
+  for (let y = 0; y < MAP_HEIGHT; y++) {
+    const rows: [number, number][] = [];
+    for (let r = Math.max(0, y - reach); r <= Math.min(MAP_HEIGHT - 1, y + reach); r++) {
+      rows.push([r, Math.exp(-((r - y) ** 2) / (2 * (BLUR * perDegree) ** 2)) * rowWidth(r)]);
+    }
+    const all = rows.reduce((a, [, w]) => a + w, 0);
+    for (const [r, w] of rows) {
+      for (let k = 0; k < 3 * MAP_WIDTH; k++) out[3 * MAP_WIDTH * y + k] += (across[3 * MAP_WIDTH * r + k] * w) / all;
+    }
+  }
+  return out;
+}
+
+/** The light of every star too faint to see one by one, in units of a magnitude 10 star for each square degree. */
+export function glowMap(boxes: Boxes, dust: Dust, singles: StarSet[], visible: Visible, place: Vec3): Float32Array {
+  const sum = new Float32Array(3 * MAP_WIDTH * MAP_HEIGHT);
+  const add = (p: Vec3, light: number, colourIndex: number, least: number) => {
+    const g = toGalactic([p[0] - place[0], p[1] - place[1], p[2] - place[2]]);
+    const pc = Math.hypot(...g);
+    if (pc === 0) return;
+    const lost = dimming(dust, place, p);
+    const column = Math.floor((Math.atan2(g[1], g[0]) / (2 * Math.PI) + 1) * MAP_WIDTH) % MAP_WIDTH;
+    const row = Math.min(MAP_HEIGHT - 1, Math.floor((0.5 - Math.asin(Math.max(-1, Math.min(1, g[2] / pc))) / Math.PI) * MAP_HEIGHT));
+    const at = 3 * (row * MAP_WIDTH + column);
+    const amount = light * (10 / Math.max(pc, least)) ** 2 * 10 ** (4 - 0.4 * lost);
+    const tint = tintOf(colourIndex + lost / REDDENING);
+    for (let k = 0; k < 3; k++) sum[at + k] += amount * tint[k];
+  };
+
+  for (const s of singles) {
+    for (let i = 0; i < s.count; i++) {
+      if (s.flags && s.flags[i] & NO_DISTANCE) continue;
+      const p: Vec3 = [s.x[i], s.y[i], s.z[i]];
+      const pc = Math.hypot(p[0] - place[0], p[1] - place[1], p[2] - place[2]);
+      if (pc === 0) continue;
+      const clear = apparentMag(s.absMag[i], pc);
+      if (clear <= MAG_LIMIT && clear + dimming(dust, place, p) <= MAG_LIMIT) continue;
+      add(p, 10 ** (-0.4 * s.absMag[i]), Number.isNaN(s.colourIndex[i]) ? USUAL_COLOUR : s.colourIndex[i], 0);
+    }
+  }
+
+  const light = boxes.light.slice();
+  for (let i = 0; i < visible.x.length; i++) {
+    const at = boxes.indexOf([visible.x[i], visible.y[i], visible.z[i]]);
+    if (at < 0) continue;
+    light[at] -= 10 ** (-0.4 * visible.absMag[i]);
+    // Rounding in the file must not leave a ghost of a box that is really empty.
+    if (light[at] < boxes.light[at] * 0.001) light[at] = 0;
+  }
+
+  for (let i = 0; i < boxes.count; i++) {
+    if (light[i] === 0) continue;
+    const [x, y, z] = [boxes.x[i], boxes.y[i], boxes.z[i]];
+    const width = Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) < boxes.edge ? boxes.near : boxes.far;
+    const pc = Math.hypot(x - place[0], y - place[1], z - place[2]);
+    const parts = Math.min(MOST_PARTS, Math.ceil(width / Math.max(pc, width / 2) / FINEST));
+    const step = width / parts;
+    const first = (1 - parts) / 2;
+    const share = light[i] / parts ** 3;
+    for (let a = 0; a < parts; a++) {
+      for (let b = 0; b < parts; b++) {
+        for (let c = 0; c < parts; c++) {
+          add([x + (first + a) * step, y + (first + b) * step, z + (first + c) * step], share, boxes.colourIndex[i], step / 2);
+        }
+      }
+    }
+  }
+  return spread(sum);
 }
