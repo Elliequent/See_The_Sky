@@ -66,6 +66,8 @@ export function createPlaces(app: {
   state: () => PlacesState;
   go: (star: Star, landmark?: Landmark) => void;
   retry: () => void;
+  /** Where the small pictures are. */
+  cards: string;
 }): Places {
   const { menu, button, canvas, sun } = app;
   let group: Group = 'clusters';
@@ -90,6 +92,10 @@ export function createPlaces(app: {
     const stand = !l || star.name === l.name ? '' : !l.pos || l.id === 'edge' ? ` You stand by ${which}.` : ` You stand by ${which}, ${formatDistance(l.off)} from it.`;
     b.append(make('b', '', l?.name ?? 'The Sun'), make('small', '', here ? 'You are here' : far),
       make('span', '', `${l?.text ?? 'Home. The sky you know, from Earth.'}${stand}`));
+    // Only downloaded once it is on show.
+    const card = make('i');
+    card.style.backgroundImage = `url("${app.cards}${l?.id ?? 'sun'}.jpg")`;
+    b.append(card);
     b.addEventListener('click', () => choose(star, l));
     return b;
   }

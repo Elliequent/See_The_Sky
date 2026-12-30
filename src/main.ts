@@ -268,6 +268,7 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
     state: () => ({ landmarks: objects?.landmarks ?? null, failed: objectsFailed, host }),
     go: visit,
     retry: () => showObjects(),
+    cards: `${import.meta.env.BASE_URL}cards/`,
   });
 
   /** Nebulae and galaxies. If they could not be loaded, every arrival tries again. */

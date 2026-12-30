@@ -23,7 +23,9 @@ const GALACTIC: Vec3[] = [
 ];
 
 export function toGalactic(v: Vec3): Vec3 {
-  return GALACTIC.map((row) => row[0] * v[0] + row[1] * v[1] + row[2] * v[2]) as Vec3;
+  // Written out, because the glow does this a million times.
+  const [a, b, c] = GALACTIC;
+  return [a[0] * v[0] + a[1] * v[1] + a[2] * v[2], b[0] * v[0] + b[1] * v[1] + b[2] * v[2], c[0] * v[0] + c[1] * v[1] + c[2] * v[2]];
 }
 
 export function encodeDust(d: Dust): ArrayBuffer {
@@ -67,14 +69,22 @@ export function dimming(d: Dust, from: Vec3, to: Vec3): number {
 
   const [nx, ny, nz] = d.size;
   const steps = Math.ceil(inside / d.cell);
+  const { values } = d;
+  // In cells: how far each step goes, and the middle of the first one.
+  const along = (end - start) / steps / d.cell;
+  const [dx, dy, dz] = [(b[0] - a[0]) * along, (b[1] - a[1]) * along, (b[2] - a[2]) * along];
+  const first = start / d.cell;
+  const x = a[0] / d.cell + nx / 2 + (b[0] - a[0]) * first + dx / 2;
+  const y = a[1] / d.cell + ny / 2 + (b[1] - a[1]) * first + dy / 2;
+  const z = a[2] / d.cell + nz / 2 + (b[2] - a[2]) * first + dz / 2;
   let sum = 0;
   for (let s = 0; s < steps; s++) {
-    const t = start + ((s + 0.5) / steps) * (end - start);
-    const ix = Math.min(nx - 1, Math.max(0, Math.floor((a[0] + t * (b[0] - a[0])) / d.cell + nx / 2)));
-    const iy = Math.min(ny - 1, Math.max(0, Math.floor((a[1] + t * (b[1] - a[1])) / d.cell + ny / 2)));
-    const iz = Math.min(nz - 1, Math.max(0, Math.floor((a[2] + t * (b[2] - a[2])) / d.cell + nz / 2)));
-    const v = d.values[(iz * ny + iy) * nx + ix] / 255;
+    // Rounding can put a point a hair outside. "| 0" drops the fraction, and is quicker than Math.floor.
+    const ix = Math.min(nx - 1, Math.max(0, (x + s * dx) | 0));
+    const iy = Math.min(ny - 1, Math.max(0, (y + s * dy) | 0));
+    const iz = Math.min(nz - 1, Math.max(0, (z + s * dz) | 0));
+    const v = values[(iz * ny + iy) * nx + ix];
     sum += v * v;
   }
-  return (sum / steps) * inside * d.scale;
+  return (sum / 65_025 / steps) * inside * d.scale;
 }

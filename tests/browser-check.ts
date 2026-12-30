@@ -115,7 +115,7 @@ async function mainFlow() {
   await page.keyboard.press('ArrowLeft');
   assert.ok(!still.equals(await snap(page, 'surprise-left')), 'arrow keys should work after pressing a button');
   await page.getByRole('button', { name: 'About' }).click();
-  await page.getByText(/CC BY-SA/).waitFor();
+  await page.getByText(/OpenNGC by Mattia Verga/).waitFor();
   await snap(page, 'about');
   assert.deepEqual(problems, []);
 }
@@ -615,7 +615,8 @@ async function places() {
     assert.deepEqual(problems, []);
   };
   const keyboard = async () => {
-    const { page, problems } = await open();
+    const cards: string[] = [];
+    const { page, problems } = await open(async (p) => p.on('request', (r) => r.url().includes('/cards/') && cards.push(r.url())));
     await ready(page);
     const menu = page.locator('#menu');
     await page.getByRole('combobox').fill('');
@@ -632,7 +633,10 @@ async function places() {
     await page.keyboard.press('Escape');
 
     const focused = () => page.evaluate(() => document.activeElement!.id || document.activeElement!.textContent);
+    assert.deepEqual(cards, [], 'pictures should wait until the menu opens');
+    const picture = page.waitForResponse((r) => r.url().endsWith('/cards/sun.jpg'));
     await page.keyboard.press('m');
+    assert.ok((await picture).ok());
     assert.equal(await focused(), 'Clusters');
     await page.keyboard.press('Escape');
     assert.ok(await menu.isHidden());
@@ -671,6 +675,24 @@ async function places() {
   await Promise.all([keyboard(), broken(), ...[[1280, 800], [390, 780], [360, 640], [740, 360], [568, 320]].map(([width, height]) => layout({ width, height }))]);
 }
 
+/** On a computer four times slower, the sky can still be moved while the glow is being worked out. */
+async function slowComputer() {
+  const { page } = await open();
+  await ready(page);
+  await glowing(page);
+  const tools = await page.context().newCDPSession(page);
+  await tools.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await visit(page, 'Betelgeuse');
+  const before = await page.locator('#sky').screenshot();
+  await page.mouse.move(640, 300);
+  await page.mouse.down();
+  await page.mouse.move(840, 340, { steps: 3 });
+  await page.mouse.up();
+  const after = await page.locator('#sky').screenshot();
+  assert.equal(await page.evaluate(() => document.body.dataset.glow), 'working', 'this should be tried before the glow is ready');
+  assert.ok(!before.equals(after), 'dragging should move the sky meanwhile');
+}
+
 async function missingData() {
   const { page } = await open((p) => p.route('**/stars.bin', (r) => r.abort()));
   await page.getByText('The star catalogue could not be loaded').waitFor();
@@ -698,7 +720,7 @@ try {
   hostedSite = await preview({ ...site, base: '/See_The_Sky/', preview: { port: 5198, host: '127.0.0.1' } });
   hostedBase = hostedSite.resolvedUrls!.local[0];
   browser = await chromium.launch({ channel: 'msedge', args: ['--enable-unsafe-swiftshader'] });
-  const checks = { mainFlow, starlight, phone, smallScreens, graphicsReset, slowLoad, strayClicks, travelling, edge, changedMind, brokenTrip, glow, glowOrder, glowMissing, insideNebula, nebulaDetails, landmarks, places, hosted, missingData, noGraphics };
+  const checks = { mainFlow, starlight, phone, smallScreens, graphicsReset, slowLoad, strayClicks, travelling, edge, changedMind, brokenTrip, glow, glowOrder, glowMissing, insideNebula, nebulaDetails, landmarks, places, slowComputer, hosted, missingData, noGraphics };
   // Names after the command run only those checks.
   const only = process.argv.slice(2);
   const chosen = Object.entries(checks).filter(([name]) => !only.length || only.includes(name));
