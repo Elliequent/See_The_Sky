@@ -51,7 +51,7 @@ export interface Objects {
   landmarks: Landmark[];
 }
 
-/** Everything soft is drawn this many times brighter than measured, and the app says so. */
+/** The glow and faint patches are drawn this many times brighter than measured. Bright patches are held back (BRIGHTEST), and the app says so. */
 export const BOOST = 3;
 /** A small nebula fainter than this can't be seen even when turned up. */
 export const FAINTEST = MAG_LIMIT + 2.5 * Math.log10(BOOST);
@@ -65,6 +65,11 @@ const SMALLEST = 0.2 * DEG;
 const BRIGHTEST = 400;
 /** Brightness as drawn. Very bright patches are held back, so that the stars in front of them still show. */
 export const shownStrength = (measured: number) => (BOOST * measured) / (1 + (BOOST * measured) / BRIGHTEST);
+
+/** Drawn fainter than this, a patch is lost against the sky. */
+const NOTICEABLE = 15;
+/** Whether there is something in one part of the sky to click on. */
+export const canPointAt = (p: PatchLook) => p.long <= SURROUNDS && shownStrength(p.strength) >= NOTICEABLE;
 
 /** Colours of the patches, before they are made equally bright. */
 const TINTS: Record<Kind, Vec3> = {

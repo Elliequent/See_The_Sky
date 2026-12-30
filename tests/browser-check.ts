@@ -116,6 +116,7 @@ async function mainFlow() {
   assert.ok(!still.equals(await snap(page, 'surprise-left')), 'arrow keys should work after pressing a button');
   await page.getByRole('button', { name: 'About' }).click();
   await page.getByText(/OpenNGC by Mattia Verga/).waitFor();
+  await page.getByText(/bright nebulae and galaxies are held back/).waitFor();
   await snap(page, 'about');
   assert.deepEqual(problems, []);
 }
@@ -671,8 +672,33 @@ async function places() {
     await page.unroute('**/objects.json');
     await page.locator('#menu').getByRole('button', { name: 'Try again' }).click();
     await page.locator('.list button', { hasText: 'Hyades' }).waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement!.textContent), 'Clusters', 'the keyboard should not lose its place');
   };
-  await Promise.all([keyboard(), broken(), ...[[1280, 800], [390, 780], [360, 640], [740, 360], [568, 320]].map(([width, height]) => layout({ width, height }))]);
+  /** Opening the map during a trip: on arrival it must know where you are. */
+  const early = async () => {
+    const { page } = await open();
+    await ready(page);
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    await page.route('**/blocks/**', async (r) => {
+      await held;
+      await r.continue();
+    });
+    await page.keyboard.press('m');
+    await page.locator('.list button', { hasText: 'Pleiades' }).click();
+    await page.keyboard.press('m');
+    await page.locator('.list button[aria-current]', { hasText: 'The Sun' }).waitFor();
+    release();
+    await arrived(page);
+    await page.locator('.list button[aria-current]', { hasText: 'Pleiades' }).waitFor({ timeout: 3000 });
+    // Esc closes the search list first, then the map.
+    await page.getByRole('combobox').click();
+    await page.keyboard.press('Escape');
+    assert.ok(await page.locator('#menu').isVisible());
+    await page.keyboard.press('Escape');
+    assert.ok(await page.locator('#menu').isHidden(), 'Esc should close the map from the search box too');
+  };
+  await Promise.all([keyboard(), broken(), early(), ...[[1280, 800], [390, 780], [360, 640], [740, 360], [568, 320]].map(([width, height]) => layout({ width, height }))]);
 }
 
 /** On a computer four times slower, the sky can still be moved while the glow is being worked out. */

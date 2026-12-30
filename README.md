@@ -24,7 +24,7 @@ The rule for the whole app: turn up what is real, never add what isn't.
 
 - Star positions, brightness and colour come from measurements. Nothing is simulated.
 - The Milky Way's glow is the added-up light of 22 million measured stars, worked out for where you stand. It is drawn at 3 times its measured brightness, with its colours turned up.
-- 37 nebulae and 4 galaxies are at their measured places, sizes and distances. They are drawn as soft shapes, without fine detail, and also turned up. Their colours show what kind of thing they are.
+- 37 nebulae and 4 galaxies are at their measured places, sizes and distances. They are drawn as soft shapes, without fine detail, and very small ones look a little larger. Faint ones are turned up too, but bright ones are held back so the stars still show. Their colours show what kind of thing they are.
 - Dust between the stars dims and reddens them, using a measured 3D map.
 - The planet and its tilt are imagined, so the horizon is arbitrary. "Rotate horizon" shows the other half of the sky.
 - You can visit stars up to 1,000 parsecs (about 3,260 light-years) from the Sun whose distance is known to within 20%.

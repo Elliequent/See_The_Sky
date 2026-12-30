@@ -2,7 +2,7 @@ import {
   AdditiveBlending, BackSide, BufferAttribute, BufferGeometry, Color, Mesh, PerspectiveCamera, Points, Scene,
   ShaderMaterial, SphereGeometry, Vector3, WebGLRenderer,
 } from 'three';
-import { SURROUNDS } from './objects.ts';
+import { canPointAt } from './objects.ts';
 import type { PatchLook } from './objects.ts';
 import { dot } from './observer.ts';
 import type { Frame, Vec3, View } from './observer.ts';
@@ -199,7 +199,7 @@ export class SkyRenderer {
     const slack = (PICK_RADIUS / this.canvas.clientHeight) * this.camera.fov * DEG;
     let best: number | null = null;
     this.looks.forEach((p, i) => {
-      if (p.strength === 0 || p.long > SURROUNDS) return;
+      if (!canPointAt(p)) return;
       if (Math.acos(Math.max(-1, Math.min(1, dot(d, p.dir)))) > Math.max(slack, p.long)) return;
       if (best === null || p.long < this.looks[best].long) best = i;
     });

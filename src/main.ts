@@ -305,6 +305,7 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
       showGlow(map ? 'shown' : 'failed');
     });
     showObjects();
+    places.refresh();
     const text = statusText(host, sky, glow, !objectsFailed);
     $('simulated').textContent = text.simulated;
     $('more').hidden = text.notes.length === 0;
@@ -431,7 +432,10 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
   input.addEventListener('focus', showResults);
   input.addEventListener('blur', closeResults);
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closeResults();
+    if (e.key === 'Escape') {
+      if (results.hidden && places.isOpen) places.toggle();
+      closeResults();
+    }
     else if (e.key === 'Enter') {
       if (!results.hidden && options.length) choose(options[active]);
     } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {

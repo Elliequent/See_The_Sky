@@ -1,8 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { PatchLook } from '../src/objects.ts';
 import { describe, expect, it } from 'vitest';
 import { LY_PER_PC, canVisit } from '../src/explore.ts';
-import { FAINTEST, lookOf, shownStrength } from '../src/objects.ts';
+import { FAINTEST, lookOf, shownStrength, canPointAt } from '../src/objects.ts';
 import type { Objects, Patch } from '../src/objects.ts';
 import type { Vec3 } from '../src/observer.ts';
 import { evenDust } from './helpers.ts';
@@ -150,4 +151,12 @@ describe('how a nebula looks from a place', () => {
       expect(look.strength, id).toBeGreaterThan(20);
     }
   });
+});
+
+it('only what can be seen, and is not all around, can be pointed at', () => {
+  const look = { dir: [1, 0, 0], axis: [0, 1, 0], long: 0.05, wide: 0.05, strength: 50, tint: [1, 1, 1] } as PatchLook;
+  expect(canPointAt(look)).toBe(true);
+  expect(canPointAt({ ...look, strength: 0 })).toBe(false);
+  expect(canPointAt({ ...look, strength: 2 })).toBe(false);
+  expect(canPointAt({ ...look, long: 2 })).toBe(false);
 });

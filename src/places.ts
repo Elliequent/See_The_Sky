@@ -284,7 +284,8 @@ export function createPlaces(app: {
     g.stroke();
   }
 
-  const focusGroup = () => menu.querySelector<HTMLElement>('[aria-pressed="true"], .again')?.focus({ preventScroll: true });
+  /** While the list is loading there is no button, so the menu itself holds the focus. */
+  const focusGroup = () => (menu.querySelector<HTMLElement>('[aria-pressed="true"], .again') ?? menu).focus({ preventScroll: true });
 
   function open() {
     const { landmarks } = app.state();
