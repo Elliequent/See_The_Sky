@@ -128,6 +128,13 @@ Wanted by Elaine, 2026-12-29. Details still to be designed and approved.
 
 - **Places menu:** a menu of areas of the galaxy to explore, including the galactic centre. **[Elaine]** Each area puts you on a real star there, as everywhere else. Opened with a visible "Places" button or the M key, not Tab, which keyboard users need for moving between buttons. **[Elaine]** Suggested for stage 3, starting with places inside the map: Hyades, Pleiades, Taurus dark clouds, Orion Nebula, edge of the map. **[call]**
 - **Places menu design:** the **Star map**: our part of the Galaxy seen from above, with a list beside it, chosen from three mock-ups on 2026-12-30. It should also mark famous or important landmarks. **[Elaine]**
+- **Landmarks, approved 2026-12-30:** in four groups. **[Elaine]**
+  - Clusters: Hyades, Scorpius–Centaurus, Pleiades, Beehive.
+  - Nebulae: Taurus dark clouds, Helix, Dumbbell, Orion, Veil, Ring, North America.
+  - Stars: Alpha Centauri, Sirius, Polaris, Betelgeuse, Antares, Deneb.
+  - Wonders: TRAPPIST-1, 51 Pegasi, Vela Pulsar, Gaia BH1, edge of the map, galactic centre (stage 4).
+- **Landmark marker:** on arrival, a marker shows where the landmark is in the sky, and says so when it cannot be seen. **[Elaine, for the black hole]** The same for every landmark. **[call]**
+- **Where to stand:** the nearest visitable star, named or not. A first check found one within about 12 light-years of each landmark that is not itself a star. For Gaia BH1, a star about 10 light-years away, from which the black hole's companion star (Gaia DR4 4373465352415301632) is visible to the eye. **[call]**
 - **Galactic centre:** a special destination in stage 4, by one of the stars whose orbits around the black hole Sagittarius A* have been measured. **[Elaine]** Most of the sky there would be simulated, because dust hides the core from Gaia. It would be the one exception to "real data only in the Milky Way", labelled like the other galaxies, with the simulated percentage always shown.
 
 ## How we know it is right
