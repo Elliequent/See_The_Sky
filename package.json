@@ -4,10 +4,11 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "data": "node scripts/fetch-data.ts && node scripts/dust.ts && node scripts/fetch-gaia.ts && node scripts/build-data.ts",
+    "data": "node scripts/fetch-data.ts && node scripts/dust.ts && node scripts/fetch-gaia.ts && node scripts/build-data.ts && node scripts/build-glow.ts",
     "data:dust": "node scripts/dust.ts",
     "data:gaia": "node scripts/fetch-gaia.ts",
     "data:build": "node scripts/build-data.ts",
+    "data:glow": "node scripts/build-glow.ts",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
