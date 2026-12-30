@@ -2,7 +2,10 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { LY_PER_PC, canVisit } from '../src/explore.ts';
-import type { Objects } from '../src/objects.ts';
+import { FAINTEST, lookOf, shownStrength } from '../src/objects.ts';
+import type { Objects, Patch } from '../src/objects.ts';
+import type { Vec3 } from '../src/observer.ts';
+import { evenDust } from './helpers.ts';
 
 const file = join(import.meta.dirname, '../public/data/objects.json');
 if (!existsSync(file)) throw new Error('Object data is missing: run npm run data:objects');
@@ -64,5 +67,87 @@ describe('nebulae, galaxies and landmarks', () => {
 
   it('says that the black hole cannot be seen', () => {
     expect(landmarks.find((l) => l.id === 'bh1')!.note).toBe("This star circles a black hole. You can't see the hole itself, because it gives off no light.");
+  });
+});
+
+const DEG = Math.PI / 180;
+const HOME: Vec3 = [0, 0, 0];
+const CLEAR = evenDust(0);
+const cloud = (more: Partial<Patch> = {}): Patch => ({
+  id: 'x', name: 'Cloud', kind: 'gas', what: '', pos: [100, 0, 0], long: 5, wide: 2, tilt: 0, light: 100, source: 'test', ...more,
+});
+/** Light of the whole patch, which is its brightness times its area in square degrees. */
+const lightOf = (l: ReturnType<typeof lookOf>) => (l.strength * Math.PI * (l.long / DEG) * (l.wide / DEG)) / 2;
+
+describe('how a nebula looks from a place', () => {
+  it('has its published size from Earth', () => {
+    expect(lookOf(patch('Andromeda Galaxy'), HOME, CLEAR).long / DEG).toBeCloseTo(1.48, 1);
+  });
+
+  it('has its published brightness from Earth', () => {
+    expect(lightOf(lookOf(patch('Large Magellanic Cloud'), HOME, CLEAR)) / 10 ** (-0.4 * (0.29 - 10))).toBeGreaterThan(0.99);
+  });
+
+  it('grows as you approach, and stays as bright', () => {
+    const far = lookOf(cloud(), HOME, CLEAR);
+    const near = lookOf(cloud(), [50, 0, 0], CLEAR);
+    expect(near.long / far.long).toBeCloseTo(2, 5);
+    expect(near.strength / far.strength).toBeCloseTo(1, 5);
+  });
+
+  it('points the right way', () => {
+    const l = lookOf(cloud({ tilt: 90 }), HOME, CLEAR);
+    expect(l.dir).toEqual([1, 0, 0]);
+    // From the Sun, looking along x, east is towards y.
+    expect(l.axis[1]).toBeCloseTo(1, 5);
+    expect(l.axis[2]).toBeCloseTo(0, 5);
+    expect(lookOf(cloud({ tilt: 0 }), HOME, CLEAR).axis[2]).toBeCloseTo(1, 5);
+  });
+
+  it('surrounds you from inside', () => {
+    for (const place of [[100, 0, 0], [100.0001, 0, 0], [101, 0, 0]] as Vec3[]) {
+      const l = lookOf(cloud(), place, CLEAR);
+      expect(l.long).toBeGreaterThan(Math.PI);
+      for (const v of [...l.dir, ...l.axis, l.long, l.wide, l.strength, ...l.tint]) expect(Number.isFinite(v)).toBe(true);
+      expect(Math.hypot(...l.dir)).toBeCloseTo(1, 5);
+      expect(l.dir[0] * l.axis[0] + l.dir[1] * l.axis[1] + l.dir[2] * l.axis[2]).toBeCloseTo(0, 5);
+    }
+  });
+
+  it('keeps its light when too small to see as a shape', () => {
+    const small = lookOf(cloud({ long: 0.01, wide: 0.005 }), HOME, CLEAR);
+    expect(small.long / DEG).toBeCloseTo(0.2, 5);
+    expect(lightOf(small)).toBeCloseTo(100 * 10 ** (0.4 * 5), 0);
+  });
+
+  it('leaves out small ones too faint to see', () => {
+    const at = (mag: number) => lookOf(cloud({ long: 0.01, wide: 0.01, light: 10 ** (-0.4 * (mag - 5)) }), HOME, CLEAR).strength;
+    expect(at(FAINTEST - 0.1)).toBeGreaterThan(0);
+    expect(at(FAINTEST + 0.1)).toBe(0);
+  });
+
+  it('is dimmed by dust', () => {
+    expect(lookOf(cloud(), HOME, evenDust(0.002)).strength).toBeLessThan(lookOf(cloud(), HOME, CLEAR).strength);
+  });
+
+  it('hardly moves if it is another galaxy', () => {
+    const deneb = landmarks.find((l) => l.id === 'deneb')!.star.pos;
+    const [a, b] = [HOME, deneb].map((p) => lookOf(patch('Andromeda Galaxy'), p, CLEAR).dir);
+    expect(Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) / DEG).toBeLessThan(0.1);
+  });
+
+  it('turns light up, but never enough to drown the stars', () => {
+    expect(shownStrength(10) / 10).toBeCloseTo(3, 0);
+    expect(shownStrength(500)).toBeGreaterThan(shownStrength(200));
+    expect(shownStrength(1e6)).toBeLessThanOrEqual(600);
+  });
+
+  it('fills the view from the nebulae’s landmarks', () => {
+    for (const id of ['helix', 'dumbbell', 'ring', 'orion', 'veil', 'namerica']) {
+      const l = landmarks.find((o) => o.id === id)!;
+      const look = lookOf(patches.find((p) => p.id === l.patch)!, l.star.pos, CLEAR);
+      expect(look.long / DEG, id).toBeGreaterThan(2);
+      expect(look.strength, id).toBeGreaterThan(20);
+    }
   });
 });
