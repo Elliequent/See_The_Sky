@@ -3,7 +3,6 @@ import { describe, expect, test } from 'vitest';
 import { blocksFor, encodeBlock } from '../src/blocks.ts';
 import { encode } from '../src/catalogue.ts';
 import { encodeDust } from '../src/dust.ts';
-import { encodeBoxes, fillBoxes } from '../src/glow.ts';
 import { StarStore, unpack } from '../src/loader.ts';
 import type { Vec3 } from '../src/observer.ts';
 import { evenDust, makeCatalogue } from './helpers.ts';
@@ -115,11 +114,11 @@ describe('loading the extras', () => {
 
   test('asks again after a failed download', async () => {
     let broken = true;
-    const boxes = new Uint8Array(encodeBoxes(fillBoxes([])));
+    const boxes = new Uint8Array([1, 2, 3]);
     const { fetcher } = server([], { 'glow.bin': () => (broken ? new Response('no', { status: 404 }) : new Response(gzipSync(boxes))) });
     const store = new StarStore('data/', fetcher);
-    await expect(store.boxes()).rejects.toThrow('glow.bin: 404');
+    await expect(store.glowFile()).rejects.toThrow('glow.bin: 404');
     broken = false;
-    expect((await store.boxes()).count).toBe(0);
+    expect(new Uint8Array(await store.glowFile())).toEqual(boxes);
   });
 });

@@ -53,16 +53,26 @@ describe('destinations', () => {
 });
 
 describe('what the screen says', () => {
-  const status = (c: typeof real, host: number) => explore.statusText(starAt(c, host), computeSky([c], { source: 'named', row: host }, clear));
+  const status = (c: typeof real, host: number) => explore.statusText(starAt(c, host), computeSky([c], { source: 'named', row: host }, clear), 'shown', true);
   test('never claims simulated stars', () => expect(status(real, 0).simulated).toBe('Simulated stars: 0%'));
   test('says when the edge of the map is near', () => {
     const c = makeCatalogue({ pos: [0, 749, 0] }, { pos: [0, 0, 751] });
-    expect(status(c, 0).status).toBe('Measured sky');
-    expect(status(c, 1).status).toBe('Measured sky');
-    expect(status(c, 2).status).toBe('Near the edge of the map');
+    expect(status(c, 0).status).toBe('Measured sky, with its glow and colours turned up.');
+    expect(status(c, 1).status).toBe('Measured sky, with its glow and colours turned up.');
+    expect(status(c, 2).status).toBe('Near the edge of the map, with its glow and colours turned up.');
     const warning = 'Bright stars are reliable here, but which dim stars are close by is only approximate.';
     expect(status(c, 1).notes).not.toContain(warning);
     expect(status(c, 2).notes).toContain(warning);
+  });
+  test('says how the glow is doing, and what is missing', () => {
+    const c = makeCatalogue({ pos: [0, 0, 751] });
+    const at = (host: number, glow: explore.GlowState, objects = true) =>
+      explore.statusText(starAt(c, host), computeSky([c], { source: 'named', row: host }, clear), glow, objects).status;
+    expect(at(0, 'working')).toBe("Measured sky. Adding the Milky Way's glow…");
+    expect(at(0, 'failed')).toBe("Measured sky. The Milky Way's glow could not be loaded.");
+    expect(at(1, 'working')).toBe("Near the edge of the map. Adding the Milky Way's glow…");
+    expect(at(1, 'failed')).toBe("Near the edge of the map. The Milky Way's glow could not be loaded.");
+    expect(at(0, 'shown', false)).toBe('Measured sky, with its glow and colours turned up. Nebulae and galaxies could not be loaded.');
   });
   test('the edge lies directly away from the Sun', () => {
     expect(edgeDirection([0, 749, 0])).toBeNull();

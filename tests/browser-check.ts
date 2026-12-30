@@ -43,6 +43,23 @@ async function litPixels(page: Page, shot: Buffer) {
     return lit;
   }, shot.toString('base64'));
 }
+/** The average red, green and blue of the middle of the sky, away from the controls. */
+async function averageColour(page: Page, shot: Buffer): Promise<number[]> {
+  return page.evaluate(async (data) => {
+    const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+    const g = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+    g.drawImage(image, 0, 0);
+    const px = g.getImageData(image.width * 0.3, 0, image.width * 0.4, image.height * 0.5).data;
+    const sum = [0, 0, 0];
+    for (let i = 0; i < px.length; i += 4) for (let k = 0; k < 3; k++) sum[k] += px[i + k];
+    return sum.map((v) => v / (px.length / 4));
+  }, shot.toString('base64'));
+}
+/** Waits for the glow to be worked out and to finish fading in. */
+const glowing = async (page: Page) => {
+  await page.waitForSelector('body[data-glow="shown"]', { timeout: 40_000 });
+  await page.waitForTimeout(900);
+};
 const snap = (page: Page, name: string) => page.screenshot({ path: join(OUT, `${name}.png`) });
 const arrived = (page: Page) => page.waitForSelector('body:not([data-travelling])');
 const visit = async (page: Page, name: string) => {
@@ -90,7 +107,7 @@ async function mainFlow() {
   assert.ok(!before.equals(await snap(page, 'alpha-centauri-right')), 'arrow keys should look around');
 
   await visit(page, 'Betelgeuse');
-  await page.getByText('Measured sky', { exact: true }).waitFor();
+  await page.locator('#status').getByText(/^Measured sky/).waitFor();
   await page.getByRole('button', { name: 'Surprise me' }).click();
   await arrived(page);
   assert.notEqual(await place(page), 'Betelgeuse');
@@ -220,6 +237,7 @@ async function starlight() {
 async function graphicsReset() {
   const { page } = await open();
   await ready(page);
+  await glowing(page);
   const before = await litPixels(page, await snap(page, 'reset-before'));
   await page.evaluate(() => {
     const gl = (document.getElementById('sky') as HTMLCanvasElement).getContext('webgl2')!;
@@ -230,7 +248,7 @@ async function graphicsReset() {
   await page.evaluate(() => (window as unknown as { lose: WEBGL_lose_context }).lose.restoreContext());
   await page.getByText('The sky has stopped drawing').waitFor({ state: 'hidden' });
   await page.waitForTimeout(300);
-  assert.equal(await litPixels(page, await snap(page, 'reset-after')), before, 'the stars should return');
+  assert.equal(await litPixels(page, await snap(page, 'reset-after')), before, 'the stars and the glow should return');
 }
 
 async function slowLoad() {
@@ -283,6 +301,8 @@ async function travelling() {
   };
   await page.reload();
   await ready(page);
+  await glowing(page);
+  assert.ok(bytes < 17.7e6, `the glow and nebulae should add 2 MB at most (${bytes} in all)`);
   await weigh('opening the app');
   const started = Date.now();
   await visit(page, 'Deneb');
@@ -381,6 +401,7 @@ async function changedMind() {
 async function brokenTrip() {
   const { page } = await open();
   await ready(page);
+  await glowing(page);
   const sky = await litPixels(page, await snap(page, 'broken-before'));
   await page.route('**/blocks/**', (r) => r.abort());
   await visit(page, 'Deneb');
@@ -403,6 +424,81 @@ async function hosted() {
   assert.deepEqual(problems, []);
   const { page: broken } = await open((p) => p.route('**/stars.bin', (r) => r.abort()), undefined, hostedBase);
   await broken.getByText('Check your connection').waitFor();
+}
+
+/** The glow arrives after the stars, and the screen says so. */
+async function glow() {
+  let release = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  const { page, problems } = await open((p) => p.route('**/glow.bin', async (r) => {
+    await held;
+    await r.continue();
+  }));
+  await ready(page);
+  await page.getByText("Measured sky. Adding the Milky Way's glow…", { exact: true }).waitFor();
+  await page.waitForTimeout(300);
+  const before = await averageColour(page, await snap(page, 'glow-before'));
+  release();
+  await glowing(page);
+  await page.getByText('Measured sky, with its glow and colours turned up.', { exact: true }).waitFor();
+  const after = await averageColour(page, await snap(page, 'glow-after'));
+  const sum = (c: number[]) => c.reduce((a, b) => a + b);
+  assert.ok(sum(after) > 1.5 * sum(before), `the sky should be clearly brighter (${before} to ${after})`);
+  assert.deepEqual(problems, []);
+}
+
+/** Changing your mind quickly must never leave one place's glow over another's stars. */
+async function glowOrder() {
+  const visitAll = async (names: string[]) => {
+    const { page, problems } = await open();
+    await ready(page);
+    for (const name of names) await visit(page, name);
+    await glowing(page);
+    assert.deepEqual(problems, []);
+    return { page, shot: await page.screenshot() };
+  };
+  const [direct, roundabout] = await Promise.all([visitAll(['Betelgeuse']), visitAll(['Deneb', 'Sirius', 'Betelgeuse'])]);
+  // Drawing the same picture twice can differ by a shade or two.
+  const most = await direct.page.evaluate(async (shots) => {
+    const [a, b] = await Promise.all(shots.map(async (data) => {
+      const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+      const g = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+      g.drawImage(image, 0, 0);
+      return g.getImageData(0, 0, image.width, image.height).data;
+    }));
+    return a.reduce((m, v, i) => Math.max(m, Math.abs(v - b[i])), 0);
+  }, [direct.shot.toString('base64'), roundabout.shot.toString('base64')]);
+  assert.ok(most <= 6, `the same place should look the same, whatever came before (${most} shades apart)`);
+}
+
+async function glowMissing() {
+  const { page } = await open((p) => p.route('**/glow.bin', (r) => r.abort()));
+  await ready(page);
+  await page.getByText("Measured sky. The Milky Way's glow could not be loaded.", { exact: true }).waitFor();
+  assert.ok((await litPixels(page, await snap(page, 'glow-missing'))) > 50, 'the stars should still be there');
+  await page.unroute('**/glow.bin');
+  await visit(page, 'Sirius');
+  await glowing(page);
+
+  const { page: other } = await open((p) => p.route('**/objects.json', (r) => r.abort()));
+  await ready(other);
+  await other.getByText('Nebulae and galaxies could not be loaded.').waitFor();
+  await glowing(other);
+  await other.unroute('**/objects.json');
+  await visit(other, 'Sirius');
+  await other.getByText('Nebulae and galaxies could not be loaded.').waitFor({ state: 'hidden' });
+}
+
+/** Standing beside the Orion Nebula's stars, its pink light is all around, with stars still showing through. */
+async function insideNebula() {
+  const { page, problems } = await open();
+  await ready(page);
+  await visit(page, 'Theta-2 Orionis');
+  await glowing(page);
+  const [r, g, b] = await averageColour(page, await snap(page, 'inside-orion'));
+  assert.ok(r > 100 && r > 1.3 * g && r > b, `the sky should be pink, not ${[r, g, b].map(Math.round)}`);
+  assert.ok(r < 225, 'the nebula should not drown the stars');
+  assert.deepEqual(problems, []);
 }
 
 async function missingData() {
@@ -432,7 +528,7 @@ try {
   hostedSite = await preview({ ...site, base: '/See_The_Sky/', preview: { port: 5198, host: '127.0.0.1' } });
   hostedBase = hostedSite.resolvedUrls!.local[0];
   browser = await chromium.launch({ channel: 'msedge', args: ['--enable-unsafe-swiftshader'] });
-  const checks = { mainFlow, starlight, phone, smallScreens, graphicsReset, slowLoad, strayClicks, travelling, edge, changedMind, brokenTrip, hosted, missingData, noGraphics };
+  const checks = { mainFlow, starlight, phone, smallScreens, graphicsReset, slowLoad, strayClicks, travelling, edge, changedMind, brokenTrip, glow, glowOrder, glowMissing, insideNebula, hosted, missingData, noGraphics };
   const results = await Promise.allSettled(Object.values(checks).map((check) => check()));
   results.forEach((r, i) => {
     console.log(`${r.status === 'fulfilled' ? 'PASS' : 'FAIL'} ${Object.keys(checks)[i]}`);

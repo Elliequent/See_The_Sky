@@ -60,8 +60,9 @@ const DEG = Math.PI / 180;
 /** The eye blurs anything smaller to about this size. */
 const SMALLEST = 0.2 * DEG;
 
+const BRIGHTEST = 400;
 /** Brightness as drawn. Very bright patches are held back, so that the stars in front of them still show. */
-export const shownStrength = (measured: number) => (BOOST * measured) / (1 + (BOOST * measured) / 600);
+export const shownStrength = (measured: number) => (BOOST * measured) / (1 + (BOOST * measured) / BRIGHTEST);
 
 /** Colours of the patches, before they are made equally bright. */
 const TINTS: Record<Kind, Vec3> = {

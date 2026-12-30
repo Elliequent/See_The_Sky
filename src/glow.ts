@@ -168,6 +168,8 @@ const BLUR = 1;
 /** Boxes that look wider than this (in radians) are split up, so that they don't show as squares. */
 const FINEST = 0.03;
 const MOST_PARTS = 8;
+/** In parsecs. Light nearer than this comes from all round anyway. */
+const SMALLEST_PART = 1;
 
 /** Dimmer stars that are drawn one by one from here, so their light must come out of the boxes. */
 export interface Visible {
@@ -265,22 +267,33 @@ export function glowMap(boxes: Boxes, dust: Dust, singles: StarSet[], visible: V
     if (light[at] < boxes.light[at] * 0.001) light[at] = 0;
   }
 
-  for (let i = 0; i < boxes.count; i++) {
-    if (light[i] === 0) continue;
-    const [x, y, z] = [boxes.x[i], boxes.y[i], boxes.z[i]];
-    const width = Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) < boxes.edge ? boxes.near : boxes.far;
+  // Boxes stand in rows, and rows seen end on show as straight lines across the sky. So each part's light is put
+  // at a scattered point inside it, always the same one for the same box.
+  let seed = 1;
+  const scatter = () => (seed = (seed * 48_271) % 2_147_483_647) / 2_147_483_647 - 0.5;
+  /** Splits a box until its parts look small, so those close by need more than one go. */
+  const fill = (x: number, y: number, z: number, width: number, amount: number, colourIndex: number) => {
     const pc = Math.hypot(x - place[0], y - place[1], z - place[2]);
-    const parts = Math.min(MOST_PARTS, Math.ceil(width / Math.max(pc, width / 2) / FINEST));
+    const parts = width < SMALLEST_PART ? 1 : Math.min(MOST_PARTS, Math.ceil(width / Math.max(pc, width / 2) / FINEST));
+    if (parts === 1) {
+      add([x + scatter() * width, y + scatter() * width, z + scatter() * width], amount, colourIndex, SMALLEST_PART);
+      return;
+    }
     const step = width / parts;
     const first = (1 - parts) / 2;
-    const share = light[i] / parts ** 3;
     for (let a = 0; a < parts; a++) {
       for (let b = 0; b < parts; b++) {
         for (let c = 0; c < parts; c++) {
-          add([x + (first + a) * step, y + (first + b) * step, z + (first + c) * step], share, boxes.colourIndex[i], step / 2);
+          fill(x + (first + a) * step, y + (first + b) * step, z + (first + c) * step, step, amount / parts ** 3, colourIndex);
         }
       }
     }
+  };
+  for (let i = 0; i < boxes.count; i++) {
+    if (light[i] === 0) continue;
+    const [x, y, z] = [boxes.x[i], boxes.y[i], boxes.z[i]];
+    seed = 1 + (Math.imul(i + 1, 0x9e3779b1) >>> 1);
+    fill(x, y, z, Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) < boxes.edge ? boxes.near : boxes.far, light[i], boxes.colourIndex[i]);
   }
   return spread(sum);
 }

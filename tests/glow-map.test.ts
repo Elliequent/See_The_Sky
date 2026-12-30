@@ -50,12 +50,13 @@ describe('the glow from a place', () => {
   });
 
   it('keeps all the light', () => {
-    expect(Math.abs(total(oneBox([1, 0, 0], 2000)) / lightOf(3, 2000) - 1)).toBeLessThan(0.01);
+    // The light may be anywhere in its box, which changes how far away it is a little.
+    expect(Math.abs(total(oneBox([1, 0, 0], 2000)) / lightOf(3, 2000) - 1)).toBeLessThan(0.03);
   });
 
   it('keeps the light near the poles', () => {
     const t = (10 * Math.PI) / 180;
-    expect(Math.abs(total(oneBox([Math.sin(t), 0, Math.cos(t)], 2000)) / lightOf(3, 2000) - 1)).toBeLessThan(0.02);
+    expect(Math.abs(total(oneBox([Math.sin(t), 0, Math.cos(t)], 2000)) / lightOf(3, 2000) - 1)).toBeLessThan(0.03);
   });
 
   it('keeps an even sky even, right up to the poles', () => {
@@ -68,6 +69,14 @@ describe('the glow from a place', () => {
     const map = oneBox([1, 0, 0], 0);
     expect(map.every(Number.isFinite)).toBe(true);
     expect(total(map)).toBeGreaterThan(0);
+  });
+
+  it('shows no false spots from the boxes around you', () => {
+    const stars: [Vec3, number][] = [];
+    for (let x = -175; x < 200; x += 50) for (let y = -175; y < 200; y += 50) for (let z = -175; z < 200; z += 50) stars.push([[x, y, z], 3]);
+    const map = glowMap(fillBoxes([block(...stars)]), CLEAR, [], NONE, [3, 1, 7]);
+    const values = Array.from({ length: PIXELS }, (_, i) => brightness(map, i)).sort((p, q) => p - q);
+    expect(values[Math.floor(PIXELS * 0.999)] / values[PIXELS >> 1]).toBeLessThan(2);
   });
 
   it('does not count a visible star twice', () => {

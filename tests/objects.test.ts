@@ -139,7 +139,7 @@ describe('how a nebula looks from a place', () => {
   it('turns light up, but never enough to drown the stars', () => {
     expect(shownStrength(10) / 10).toBeCloseTo(3, 0);
     expect(shownStrength(500)).toBeGreaterThan(shownStrength(200));
-    expect(shownStrength(1e6)).toBeLessThanOrEqual(600);
+    expect(shownStrength(1e6)).toBeLessThanOrEqual(400);
   });
 
   it('fills the view from the nebulae’s landmarks', () => {

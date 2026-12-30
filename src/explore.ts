@@ -112,7 +112,9 @@ export function surprise(c: Catalogue, random: () => number): number {
   return 0;
 }
 
-export function statusText(host: Star, sky: Sky): { status: string; simulated: string; notes: string[] } {
+export type GlowState = 'working' | 'shown' | 'failed';
+
+export function statusText(host: Star, sky: Sky, glow: GlowState, objectsLoaded: boolean): { status: string; simulated: string; notes: string[] } {
   const home = isSun(host);
   const notes: string[] = [];
   if (!home) {
@@ -135,8 +137,14 @@ export function statusText(host: Star, sky: Sky): { status: string; simulated: s
   }
   const nearEdge = edgeDirection(host.pos) !== null;
   if (nearEdge) notes.push('Bright stars are reliable here, but which dim stars are close by is only approximate.');
+  const where = nearEdge ? 'Near the edge of the map' : 'Measured sky';
+  const status = {
+    working: `${where}. Adding the Milky Way's glow…`,
+    shown: `${where}, with its glow and colours turned up.`,
+    failed: `${where}. The Milky Way's glow could not be loaded.`,
+  }[glow];
   return {
-    status: nearEdge ? 'Near the edge of the map' : 'Measured sky',
+    status: objectsLoaded ? status : `${status} Nebulae and galaxies could not be loaded.`,
     simulated: 'Simulated stars: 0%',
     notes,
   };

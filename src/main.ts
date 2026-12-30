@@ -5,8 +5,11 @@ import type { StarSet } from './catalogue.ts';
 import {
   SUGGESTED, canVisit, describe, distanceFromEarth, edgeDirection, homeText, search, seedOf, starAt, statusText, surprise, titleOf,
 } from './explore.ts';
-import type { Refusal, Star } from './explore.ts';
+import type { GlowState, Refusal, Star } from './explore.ts';
+import { GlowMaker } from './glow-maker.ts';
 import { StarStore } from './loader.ts';
+import { lookOf } from './objects.ts';
+import type { Objects } from './objects.ts';
 import { dragView, faceDirection, frameFor, zoomView } from './observer.ts';
 import type { Vec3, View } from './observer.ts';
 import { SkyRenderer } from './render.ts';
@@ -42,6 +45,10 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
   let selected: Star | null = null;
   let trip = new AbortController();
   let retry = () => {};
+  const maker = new GlowMaker(store);
+  let glow: GlowState = 'working';
+  let objects: Objects | null = null;
+  let objectsFailed = false;
 
   /** For a star without a distance the position is already a direction, and it is only ever seen from the Sun. */
   const directionTo = (s: Star): Vec3 => {
@@ -181,6 +188,33 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
     }
   }
 
+  function showStatus() {
+    $('status').textContent = statusText(host, sky, glow, !objectsFailed).status;
+    placeMarker();
+  }
+
+  function showGlow(next: GlowState) {
+    glow = next;
+    document.body.dataset.glow = next;
+    showStatus();
+  }
+
+  /** Nebulae and galaxies. If they could not be loaded, every arrival tries again. */
+  function showObjects() {
+    const draw = () => renderer.setPatches(objects!.patches.map((p) => lookOf(p, host.pos, dust)));
+    if (objects) return draw();
+    store.objects().then((found) => {
+      objects = found;
+      objectsFailed = false;
+      draw();
+      showStatus();
+    }).catch((error) => {
+      console.error(error);
+      objectsFailed = true;
+      showStatus();
+    });
+  }
+
   function arrive(s: Star, next: Sky) {
     host = s;
     sky = next;
@@ -189,8 +223,14 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
     $('distance').textContent = isSun(s) ? 'The sky from Earth' : `${distanceFromEarth(s)} from Earth`;
     showNumber(s, $('number'), () => host === s);
     document.documentElement.style.setProperty('--star', accentFor(s.colourIndex));
-    const text = statusText(host, sky);
-    $('status').textContent = text.status;
+    renderer.setGlow(null);
+    showGlow('working');
+    maker.ask(s.pos, next, (map) => {
+      renderer.setGlow(map);
+      showGlow(map ? 'shown' : 'failed');
+    });
+    showObjects();
+    const text = statusText(host, sky, glow, !objectsFailed);
     $('simulated').textContent = text.simulated;
     $('more').hidden = text.notes.length === 0;
     $('notes').replaceChildren(...text.notes.map((note) => {

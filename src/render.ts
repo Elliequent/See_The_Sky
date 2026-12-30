@@ -2,12 +2,17 @@ import {
   AdditiveBlending, BackSide, BufferAttribute, BufferGeometry, Color, Mesh, PerspectiveCamera, Points, Scene,
   ShaderMaterial, SphereGeometry, Vector3, WebGLRenderer,
 } from 'three';
+import type { PatchLook } from './objects.ts';
 import type { Frame, Vec3, View } from './observer.ts';
 import { starColour, starLook } from './sky.ts';
 import type { Sky } from './sky.ts';
+import { SoftLight } from './soft-light.ts';
 
 const DEG = Math.PI / 180;
 const PICK_RADIUS = 12;
+/** How long the glow takes to appear, in milliseconds. */
+const FADE = 600;
+const still = matchMedia('(prefers-reduced-motion: reduce)');
 
 const starVertex = `
 attribute vec3 tint;
@@ -56,6 +61,7 @@ export class SkyRenderer {
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(70, 1, 0.1, 10);
   private readonly geometry = new BufferGeometry();
+  private readonly soft = new SoftLight();
   private readonly pixelRatio = { value: 1 };
   private frame: Frame = { up: [0, 1, 0], north: [0, 0, -1], east: [1, 0, 0] };
   private sky: Sky | null = null;
@@ -83,7 +89,7 @@ export class SkyRenderer {
     // The ground is drawn last so that it hides the stars below the horizon.
     ground.renderOrder = 1;
     ground.frustumCulled = false;
-    this.scene.add(stars, ground);
+    this.scene.add(this.soft.mesh, stars, ground);
 
     // Graphics can reset, for example when a computer sleeps. Nothing else would ask for a redraw.
     canvas.addEventListener('webglcontextrestored', () => this.draw());
@@ -114,6 +120,18 @@ export class SkyRenderer {
     this.geometry.setAttribute('tint', new BufferAttribute(tint, 3));
     this.geometry.setAttribute('size', new BufferAttribute(size, 1));
     this.geometry.setAttribute('alpha', new BufferAttribute(alpha, 1));
+    this.draw();
+  }
+
+  /** The glow for this place, or null to take the old one away. */
+  setGlow(map: Float32Array | null): void {
+    this.soft.setGlow(map, performance.now());
+    this.draw();
+  }
+
+  /** Nebulae and galaxies as they look from this place. */
+  setPatches(looks: PatchLook[]): void {
+    this.soft.setPatches(looks);
     this.draw();
   }
 
@@ -163,6 +181,12 @@ export class SkyRenderer {
     return best;
   }
 
+  /** The inverse of toWorld. */
+  private toCatalogue(w: Vector3): Vec3 {
+    const { east, up, north } = this.frame;
+    return [0, 1, 2].map((k) => w.x * east[k] + w.y * up[k] - w.z * north[k]) as Vec3;
+  }
+
   private toWorld(d: Vec3): Vec3 {
     const along = (axis: Vec3) => d[0] * axis[0] + d[1] * axis[1] + d[2] * axis[2];
     return [along(this.frame.east), along(this.frame.up), -along(this.frame.north)];
@@ -184,7 +208,13 @@ export class SkyRenderer {
     this.queued = true;
     requestAnimationFrame(() => {
       this.queued = false;
+      const axis = (x: number, y: number, z: number) => this.toCatalogue(new Vector3(x, y, z).applyQuaternion(this.camera.quaternion));
+      const fading = this.soft.prepare({
+        right: axis(1, 0, 0), up: axis(0, 1, 0), forward: axis(0, 0, -1), zenith: this.frame.up,
+        slope: Math.tan((this.camera.fov * DEG) / 2), width: this.canvas.width, height: this.canvas.height,
+      }, performance.now(), still.matches ? 0 : FADE);
       this.gl.render(this.scene, this.camera);
+      if (fading) this.draw();
     });
   }
 }
