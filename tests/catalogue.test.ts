@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { NO_DISTANCE, decode, encode } from '../src/catalogue.ts';
 import { validateHip2, validateHyg } from '../scripts/fetch-data.ts';
@@ -26,9 +26,13 @@ describe('download validation', () => {
   });
 });
 
-describe('a real download missing only its tail', () => {
-  const hygFile = readFileSync(new URL('../data/raw/hyg_v41.csv', import.meta.url), 'utf8');
-  const hipFile = readFileSync(new URL('../data/raw/hip2.tsv', import.meta.url), 'utf8');
+// The original downloads are only on a computer that prepared the data itself, so not where the site is published.
+const raw = (name: string) => new URL(`../data/raw/${name}`, import.meta.url);
+const downloaded = existsSync(raw('hyg_v41.csv')) && existsSync(raw('hip2.tsv'));
+
+describe.skipIf(!downloaded)('a real download missing only its tail', () => {
+  const hygFile = downloaded ? readFileSync(raw('hyg_v41.csv'), 'utf8') : '';
+  const hipFile = downloaded ? readFileSync(raw('hip2.tsv'), 'utf8') : '';
   test('the whole files are accepted', () => {
     expect(() => validateHyg(hygFile)).not.toThrow();
     expect(() => validateHip2(hipFile)).not.toThrow();
