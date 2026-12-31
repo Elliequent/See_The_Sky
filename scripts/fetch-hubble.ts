@@ -16,15 +16,11 @@ const SURVEYS = {
   m33: {
     // Williams and others (2021), doi:10.17909/t9-ksyp-na40
     url: (part: string) => `${ARCHIVE}/phatter/hlsp_phatter_hst_wfc3-uvis-acs-wfc-wfc3-ir_m33-${part}_f275w-f336w-f475w-f814w-f110w-f160w_v1_phot.fits`,
-    /** Each file is one field, running from its brightest stars to its faintest. */
-    fields: 'one',
     columns: ['RA', 'DEC', 'F475W_VEGA', 'F814W_VEGA', 'F475W_ST_FLAG', 'F814W_ST_FLAG'],
   },
   m31: {
     // Chen and others (2025), doi:10.17909/aa43-mt38
     url: (part: string) => `${ARCHIVE}/phast/hlsp_phast_hst_acs-wfc3_m31-south-${part}_multi_v1.0_cat.fits`,
-    /** Each file is about ten fields, one after another. */
-    fields: 'several',
     columns: ['ra', 'dec', 'f475w_vega', 'f814w_vega', 'f475w_st', 'f814w_st'],
   },
 };
@@ -95,11 +91,24 @@ async function bytes(url: string, from: number, to: number): Promise<Buffer> {
 }
 
 const folder = (p: AwayPlace) => join(RAW_DIR, 'galaxies', p.id);
+/** Arcseconds around a place that Hubble's stars have to fill. */
+const FILLED = 60;
+
+/** Stops a sky with a hole in it from being made: every eighth of the circle around the place needs stars, near and far. */
+export function checkCovered(stars: { ra: number; dec: number }[], p: Pick<AwayPlace, 'id' | 'ra' | 'dec'>): void {
+  const counts = new Uint32Array(16);
+  for (const s of stars) {
+    const [x, y] = [(s.ra - p.ra) * Math.cos((p.dec * Math.PI) / 180) * 3600, (s.dec - p.dec) * 3600];
+    const far = Math.hypot(x, y);
+    if (far < FILLED) counts[Math.min(7, Math.floor(((Math.atan2(y, x) + Math.PI) / (2 * Math.PI)) * 8)) + (far < FILLED / 2 ? 0 : 8)]++;
+  }
+  if (counts.some((n) => n < 5)) throw new Error(`${p.id}: Hubble's stars leave a hole around the place`);
+}
 const HEADER = 'ra,dec,f475w,f814w\n';
 
 export async function fetchHubble(g: GalaxyShape, p: AwayPlace): Promise<void> {
   if (!hasSurvey(g.id)) return;
-  const { url, columns, fields } = SURVEYS[g.id];
+  const { url, columns } = SURVEYS[g.id];
   await mkdir(folder(p), { recursive: true });
   const middle = towards(p.ra, p.dec);
   const nearness = 5 * Math.log10(g.distance / 10) + g.dimming;
@@ -125,19 +134,6 @@ export async function fetchHubble(g: GalaxyShape, p: AwayPlace): Promise<void> {
       const stars = all.filter((r) => r[4] && r[5] && r[2] < DEEPEST && r[3] < 90);
       await save(join(folder(p), `${part}-${i}.csv.gz`), await promisify(gzip)(HEADER + stars.map((r) => `${r[0].toFixed(7)},${r[1].toFixed(7)},${r[2].toFixed(3)},${r[3].toFixed(3)}\n`).join('')));
     };
-    if (fields === 'one') {
-      const first = await read(0, rows);
-      const enough = limit(first.reduce((n, r) => Math.min(n, distance(r[0], r[1])), Infinity));
-      let i = 0;
-      for (let all = first; ; all = await read(i * rows, rows)) {
-        await keep(i++, all);
-        const last = all.slice(-1000).map((r) => r[2]).filter((m) => m < 90).sort((a, b) => a - b);
-        if (i === stretches || last[last.length >> 1] > enough) break;
-      }
-      await save(join(folder(p), `${part}.done`), JSON.stringify(i));
-      console.log(`${p.id}/${part}: done, ${i} of ${stretches} stretches, down to ${enough.toFixed(1)}`);
-      continue;
-    }
     const probes: Probe[] = [];
     await inTurn(stretches, 4, async (i) => {
       const some = await read(i * rows, 40);
@@ -175,5 +171,7 @@ export async function hubbleAround(p: AwayPlace): Promise<{ ra: number; dec: num
       return { ra, dec, ...hubbleToV(f475w, f814w) };
     });
   }));
-  return all.flat();
+  const stars = all.flat();
+  checkCovered(stars, p);
+  return stars;
 }

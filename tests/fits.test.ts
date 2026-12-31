@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { rowsOf, tableOf } from '../scripts/fits.ts';
-import { chunksToRead, hubbleToV } from '../scripts/fetch-hubble.ts';
+import { checkCovered, chunksToRead, hubbleToV } from '../scripts/fetch-hubble.ts';
 
 const card = (text: string) => text.padEnd(80);
 const block = (cards: string[]) => {
@@ -52,4 +52,15 @@ test('reads each patch of a file from its bright end, only as deep as the distan
   const probes = [probe(20, 0), probe(24, 0), probe(26, 0), probe(28, 0), probe(20, 1000), probe(22, 1000), probe(24, 1000), probe(27, 1000)];
   // The second patch starts somewhere inside the fourth stretch, so that has to be read too.
   expect(chunksToRead(probes, (away) => (away < 100 ? 26.5 : 21.5))).toEqual([0, 1, 2, 3, 4]);
+});
+
+test('a hole in what was fetched around a place is noticed', () => {
+  const place = { id: 'm33-disc', ra: 23.455, dec: 30.533 };
+  const around = Array.from({ length: 4000 }, (_, i) => {
+    const [angle, far] = [i * 2.4, Math.sqrt(i / 4000) * (100 / 3600)];
+    return { ra: place.ra + (far * Math.cos(angle)) / Math.cos((place.dec * Math.PI) / 180), dec: place.dec + far * Math.sin(angle) };
+  });
+  expect(() => checkCovered(around, place)).not.toThrow();
+  expect(() => checkCovered(around.filter((s) => s.ra > place.ra - 0.005), place)).toThrow('m33-disc');
+  expect(() => checkCovered(around.filter((s) => Math.hypot(s.ra - place.ra, s.dec - place.dec) > 0.02), place)).toThrow('m33-disc');
 });
