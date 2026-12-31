@@ -1,6 +1,6 @@
 # Stage 5: the galactic core, and ground to stand on
 
-Status: look approved by Elaine from the mock-up, 2026-12-31. The written details below await approval.
+Status: approved by Elaine 2026-12-31
 
 Part of [See the Sky: design](2026-12-28-see-the-sky-design.md). **[Elaine]** = decided by Elaine. **[call]** = proposed by Claude, open to correction. The [mock-up](https://claude.ai/artifact/QJ2FjyJsr66PihJegETc56) shows the look and is private to Elaine.
 
