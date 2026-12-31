@@ -262,6 +262,26 @@ async function graphicsReset() {
   assert.equal(await litPixels(page, await snap(page, 'reset-after')), before, 'the stars and the glow should return');
 }
 
+/** Keeps hold of the app's own renderer, to ask it what is in view. */
+const watch = async (page: Page) => {
+  await page.evaluate(async () => {
+    const load = (path: string) => import(/* @vite-ignore */ path);
+    const { SkyRenderer } = await load('/src/render.ts');
+    const old = SkyRenderer.prototype.setView;
+    SkyRenderer.prototype.setView = function (...args: unknown[]) {
+      Object.assign(window, { renderer: this });
+      return old.apply(this, args);
+    };
+  });
+  await page.mouse.move(100, 100);
+  await page.mouse.wheel(0, 1);
+  await page.mouse.wheel(0, -1);
+};
+const seen = (page: Page): Promise<{ fov: number; altitude: number; hole: { x: number; y: number; radius: number } | null }> => page.evaluate(() => {
+  const r = (window as unknown as { renderer: any }).renderer;
+  return { fov: r.camera.fov, altitude: r.camera.rotation.x * 180 / Math.PI, hole: r.hole && { ...r.project(r.hole.dir), radius: r.pixels(r.hole.radius) } };
+});
+
 /** Beside our galaxy's black hole, the one place where nearly every star is simulated. */
 async function core() {
   const open1 = (page: Page) => page.getByRole('button', { name: 'Places', exact: true }).click()
@@ -277,25 +297,6 @@ async function core() {
       return [0, 1, 2].map((k) => px.filter((_, i) => i % 4 === k).reduce((a, b) => a + b, 0) / (px.length / 4));
     }, shot.toString('base64'));
   };
-  /** Keeps hold of the app's own renderer, to ask it what is in view. */
-  const watch = async (page: Page) => {
-    await page.evaluate(async () => {
-      const load = (path: string) => import(/* @vite-ignore */ path);
-      const { SkyRenderer } = await load('/src/render.ts');
-      const old = SkyRenderer.prototype.setView;
-      SkyRenderer.prototype.setView = function (...args: unknown[]) {
-        Object.assign(window, { renderer: this });
-        return old.apply(this, args);
-      };
-    });
-    await page.mouse.move(100, 100);
-    await page.mouse.wheel(0, 1);
-    await page.mouse.wheel(0, -1);
-  };
-  const seen = (page: Page): Promise<{ fov: number; hole: { x: number; y: number; radius: number } | null }> => page.evaluate(() => {
-    const r = (window as unknown as { renderer: any }).renderer;
-    return { fov: r.camera.fov, hole: r.hole && { ...r.project(r.hole.dir), radius: r.pixels(r.hole.radius) } };
-  });
   const total = (c: number[]) => c.reduce((a, b) => a + b, 0);
   const from = async (start: (page: Page) => Promise<unknown>, size = { width: 1280, height: 800 }) => {
     const { page, problems } = await open(undefined, size, undefined, 'reduce');
@@ -327,6 +328,17 @@ async function core() {
     assert.ok(total(await spot(page, hole.x, hole.y)) < 12, 'the hole should be black');
     const gas = await spot(page, hole.x, hole.y + hole.radius * 1.2, 2);
     assert.ok(total(gas) > 200 && gas[0] > gas[2], `the gas should glow (${gas.map(Math.round)})`);
+    // It all comes back after the graphics reset.
+    await page.evaluate(() => {
+      const gl = (document.getElementById('sky') as HTMLCanvasElement).getContext('webgl2')!;
+      Object.assign(window, { lose: gl.getExtension('WEBGL_lose_context') });
+      (window as unknown as { lose: WEBGL_lose_context }).lose.loseContext();
+    });
+    await page.getByText('The sky has stopped drawing').waitFor();
+    await page.evaluate(() => (window as unknown as { lose: WEBGL_lose_context }).lose.restoreContext());
+    await page.getByText('The sky has stopped drawing').waitFor({ state: 'hidden' });
+    await page.waitForTimeout(600);
+    assert.ok(total(await spot(page, hole.x, hole.y)) < 12 && total(await spot(page, hole.x, hole.y + hole.radius * 1.2, 2)) > 200, 'the hole should return');
     await page.locator('#close').click();
     const began = Date.now();
     await page.mouse.click(hole.x, hole.y);
@@ -334,6 +346,17 @@ async function core() {
     assert.ok(Date.now() - began < 400, `a click should answer quickly (${Date.now() - began} ms)`);
     assert.match((await page.locator('#d-note').textContent())!, /radio waves/);
     assert.match((await page.locator('#d-here').textContent())!, /^1[12] times the Earth–Sun distance away$/);
+    // The ring goes round the star that was clicked, however far its light is bent.
+    let ringed = 0;
+    for (const [x, y] of [[520, 180], [800, 150], [640, 420], [420, 250], [640, 240], [560, 90], [700, 230]]) {
+      await page.keyboard.press('Escape');
+      await page.mouse.click(x, y);
+      if ((await page.locator('#details').isHidden()) && !(await page.locator('#marker').isVisible())) continue;
+      const ring = (await page.locator('#marker').boundingBox())!;
+      assert.ok(Math.hypot(ring.x + ring.width / 2 - x, ring.y + ring.height / 2 - y) < 16, `the ring should be where you clicked, ${x},${y}, not ${ring.x + ring.width / 2},${ring.y + ring.height / 2}`);
+      ringed++;
+    }
+    assert.ok(ringed >= 4, `clicks among so many stars should find some (${ringed})`);
     assert.ok(await clickUntil(page, { x: 200, y: 150, step: 11 }, (name, source) => name === 'Simulated star' && source === 'Simulated star'), 'a simulated star should say so');
     assert.ok(await page.locator('#go').isHidden());
     // Closer than anywhere else.
@@ -367,6 +390,9 @@ async function core() {
       await goFar(p, 'smc-heart');
       await arrived(p);
     }, { width: 390, height: 780 });
+    await page.getByRole('button', { name: 'Face the Sun' }).click();
+    assert.equal(await page.locator('#d-name').textContent(), 'The Sun');
+    assert.ok((await page.locator('#marker').isVisible()) && (await page.locator('#go').isVisible()), 'facing the Sun should show where it is, and the way there');
     // Looking towards it from beside it is looking at it.
     await page.getByRole('button', { name: 'Rotate horizon' }).click();
     await page.getByRole('button', { name: 'Places', exact: true }).click();
@@ -457,6 +483,8 @@ async function ground() {
   const landing = async () => {
     const { page, problems } = await open();
     await ready(page);
+    await watch(page);
+    const usual = await seen(page);
     const sky = page.locator('#sky');
     const settled = await land(page);
     const set = async (name: string) => {
@@ -479,6 +507,19 @@ async function ground() {
     await page.waitForTimeout(150);
     assert.ok((await different(page, stopped, await sky.screenshot(), 200)) < 0.02, 'dragging should carry on from there without a jump');
     await page.mouse.up();
+    // The next landing comes all the way down again.
+    await visit(page, 'Vega');
+    const down = await seen(page);
+    assert.ok(Math.abs(down.altitude - usual.altitude) < 2 && Math.abs(down.fov - usual.fov) < 1, `a stopped landing should not spoil the next (${down.altitude}, ${down.fov})`);
+    // Nor does a finger still on the sky on arrival.
+    await page.mouse.move(640, 300);
+    await page.mouse.down();
+    await page.getByRole('combobox').fill('Sirius');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#place:text("Sirius")');
+    await page.mouse.move(645, 300);
+    await page.mouse.up();
+    assert.ok(Math.abs((await seen(page)).altitude - usual.altitude) < 2, 'a finger on the sky should not leave you looking up');
     // Another place in the middle of it: only the last one's ground is left.
     await set('Vega');
     await set('Sun');

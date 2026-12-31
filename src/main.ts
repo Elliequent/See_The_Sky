@@ -164,6 +164,7 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
   }
 
   function look(next: View) {
+    missed = aim ?? missed;
     stopLanding();
     turn(next);
   }
@@ -171,6 +172,8 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
   let landing = 0;
   /** Where the landing will end, while there is one. */
   let aim: View | null = null;
+  /** Where a landing that was stopped would have ended. The next one ends as low and as close, not where this one was stopped. */
+  let missed: View | null = null;
   /** Stays wherever the landing had got to. */
   function stopLanding() {
     cancelAnimationFrame(landing);
@@ -181,7 +184,8 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
   /** Comes down out of the sky to the present view. */
   function land() {
     stopLanding();
-    if (still.matches) return;
+    // A finger on the sky would stop it at once, high up.
+    if (still.matches || pointers.size > 0) return;
     const to = (aim = view);
     let last = 0;
     let gone = 0;
@@ -247,7 +251,7 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
     const faced = faceDirection(frame, dir, aim ?? view, CLEAR);
     if (faced.frame !== frame) setHorizon(faced.frame);
     // On a phone, aim a little low, which leaves room for the details under it.
-    look(innerWidth <= 760 ? { ...faced.view, altitude: Math.max(-10, faced.view.altitude - 18) } : faced.view);
+    look(innerWidth <= 760 ? { ...faced.view, altitude: Math.max(-10, faced.view.altitude - Math.min(18, 0.26 * faced.view.fov)) } : faced.view);
   }
 
   /** Points out what this place is known for, or says why there is nothing to point at. */
@@ -284,8 +288,9 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
     });
   }
 
-  function select(s: Star | null) {
-    const chosen: Selection | null = s && { dir: directionTo(s), size: 0, star: s };
+  /** Beside the black hole a star is seen away from its true direction and brighter, so what was clicked says where and how bright. */
+  function select(s: Star | null, seen?: { dir: Vec3; mag: number }) {
+    const chosen: Selection | null = s && { dir: seen?.dir ?? directionTo(s), size: 0, star: s };
     show(chosen);
     if (s) {
       const d = describe(host, s, dust);
@@ -294,7 +299,7 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
       showNumber(s, $('d-number'), () => selected === chosen);
       $('d-here').textContent = known ? `${d.fromHere} away` : 'Distance unknown';
       $('d-earth').textContent = known && !isSun(s) && !isSun(host) ? `${d.fromEarth} from Earth` : '';
-      $('d-note').textContent = isSun(s) ? homeText(host, sun, dust) : `Magnitude ${d.magnitude}`;
+      $('d-note').textContent = isSun(s) ? homeText(host, sun, dust) : `Magnitude ${seen?.mag.toFixed(1) ?? d.magnitude}`;
       $('d-source').textContent = d.source;
       const allowed = canVisit(s);
       $('go').hidden = allowed !== true;
@@ -331,7 +336,9 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
     try {
       const enter = await load(signal);
       delete document.body.dataset.travelling;
-      if (aim) look(aim);
+      const rest = aim ?? missed;
+      if (rest) look({ ...view, altitude: rest.altitude, fov: rest.fov });
+      missed = null;
       enter();
       land();
     } catch (error) {
@@ -544,7 +551,8 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
     // Stars come first, because they stand in front of the nebulae.
     const patch = k === null ? renderer.pickPatch(e.clientX, e.clientY) : null;
     if (patch !== null) selectPatch(patches[patch]);
-    else select(k === null ? null : starAt(sky.sources[sky.source[k]], sky.row[k]));
+    else if (k === null) select(null);
+    else select(starAt(sky.sources[sky.source[k]], sky.row[k]), { dir: [sky.dir[3 * k], sky.dir[3 * k + 1], sky.dir[3 * k + 2]], mag: sky.mag[k] });
   });
   canvas.addEventListener('lostpointercapture', (e) => pointers.delete(e.pointerId));
   canvas.addEventListener('wheel', (e) => {

@@ -36,7 +36,7 @@ The rule for the whole app: turn up what is real, never add what isn't. The gala
 
 - Over 99% of the stars are simulated, and the corner says so. This is the one exception to the 50% limit below.
 - 40 stars, S301 among them, are real. They are placed from their published orbits, as they were in early 2023. S301's orbit has two mirror-image solutions that fit equally well, and the first is used.
-- How crowded the simulated stars are, and how that falls away, is measured by infrared surveys. Their mixture is that of the stars near the Sun. Bright giants are left out close in, where surveys find few.
+- How crowded the simulated stars are, and how that falls away, is measured by infrared surveys. Beyond about 10 light-years from the hole, how fast it falls away is estimated. Their mixture is that of the stars near the Sun. Bright giants are left out close in, where surveys find few.
 - Only about 200,000 of the brightest are drawn one by one. The glow stands for the rest, and its shape is drawn, not measured.
 - The size of the black disc and the bending of light follow the textbook formulas, using the measured mass and distance.
 - The ring of hot gas is real, but it shines mostly in radio waves. Eyes would not see it like this, and its look is drawn.
