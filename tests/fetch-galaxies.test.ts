@@ -74,3 +74,10 @@ test('the tiles named in a request cover its whole circle', () => {
     }
   }
 });
+
+test('in front of Triangulum, only a small motion passes', () => {
+  const m33 = GALAXIES.find((g) => g.id === 'm33')!;
+  const still = { east: 0.05, north: -0.05, eastError: 0.1, northError: 0.1, g: 18 };
+  expect(belongs(row(still), m33)).toBe(true);
+  expect(belongs(row({ ...still, east: 0.6 }), m33)).toBe(false);
+});

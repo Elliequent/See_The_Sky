@@ -194,6 +194,10 @@ describe('in another galaxy', () => {
     expect([titleOf(known), titleOf(invented)]).toEqual(['Unnamed star', 'Simulated star']);
     expect([known.away?.number, invented.away?.number]).toEqual(['Gaia DR4 4657000000000000002', '']);
   });
+  test('says which survey recorded a star without a number', () => {
+    const only = (id: string) => starAt({ ...set, id, ids: BigUint64Array.of(12n, 0n, 0n) } as AwaySet, 0).away!.number;
+    expect([only('away/m33-heart'), only('away/m31-arm')]).toEqual(['Hubble PHATTER survey', 'Hubble PHAST survey']);
+  });
   test('its stars cannot be visited one by one', () => expect(canVisit(known)).toBe('other-galaxy'));
   test('is not at the edge of our map', () => {
     expect(explore.edgeFrom(host)).toBeNull();

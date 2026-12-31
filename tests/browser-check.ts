@@ -770,7 +770,7 @@ async function places() {
         return { x, y, width, height, text: e.textContent! };
       }));
       boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => assert.ok(!overlap(a, b), `"${a.text}" and "${b.text}" overlap: ${when}`)));
-      const named = group === 'galaxies' ? ['The Milky Way', 'Large Magellanic Cloud', 'Small Magellanic Cloud'] : names.map((l) => l.name);
+      const named = group === 'galaxies' ? ['The Milky Way', 'Large Magellanic Cloud', 'Small Magellanic Cloud', 'Triangulum Galaxy', 'Andromeda Galaxy'] : names.map((l) => l.name);
       if (size.width > 1000) for (const name of named) assert.ok(boxes.some((b) => b.text === name), `${name} should be named on the map`);
       if (group !== 'galaxies') assert.ok(boxes.some((b) => b.text === 'You are here'), `you should be on the map: ${when}`);
       await snap(page, `places-${group}-${size.width}`);

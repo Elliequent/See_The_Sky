@@ -8,7 +8,7 @@ import type { Sky } from './sky.ts';
 export interface AwaySet extends StarSet {
   /** 1 for a star no telescope recorded. */
   simulated: Uint8Array;
-  /** Gaia's number for the star, or 0. */
+  /** Gaia's number for the star, a small number if only Hubble recorded it, or 0 if nobody did. */
   ids: BigUint64Array;
 }
 
@@ -75,10 +75,13 @@ export function decodeAway(id: string, buf: ArrayBuffer): AwaySet {
 
 const simulatedIn = (s: StarSet): Uint8Array | undefined => (s as Partial<AwaySet>).simulated;
 
+/** Gaia's numbers are far longer than those given here to stars that only Hubble recorded. */
+const numberOf = (set: string, id: bigint) => (id === 0n ? '' : id > 1_000_000_000_000n ? `Gaia DR4 ${id}` : `Hubble ${set.startsWith('away/m33') ? 'PHATTER' : 'PHAST'} survey`);
+
 /** What is known of a star in another galaxy, or nothing for a star in ours. */
 export function originOf(s: StarSet, row: number): { simulated: boolean; number: string } | undefined {
   const { simulated, ids } = s as Partial<AwaySet>;
-  return simulated && ids && { simulated: simulated[row] === 1, number: ids[row] === 0n ? '' : `Gaia DR4 ${ids[row]}` };
+  return simulated && ids && { simulated: simulated[row] === 1, number: numberOf(s.id, ids[row]) };
 }
 
 /** The share, from 0 to 1, of the stars that can be seen here that no telescope recorded. */

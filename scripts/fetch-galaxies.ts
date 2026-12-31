@@ -12,6 +12,7 @@ import type { Vec3 } from '../src/observer.ts';
 import { across, towards } from './galaxy-maths.ts';
 import { nestPixel } from './healpix.ts';
 import { gaiaToBV, gaiaToV } from './merge-gaia.ts';
+import { GAIA_TO, fetchHubble, hasSurvey, hubbleAround } from './fetch-hubble.ts';
 import { reachOf } from './star-mix.ts';
 
 const GALAXY_DIR = join(RAW_DIR, 'galaxies');
@@ -23,8 +24,6 @@ const ROW_CAP = 50_000;
 const WIDEST = 5200;
 /** Parsecs. Enough stars to judge where the survey runs out. */
 const NARROWEST = 100;
-/** How far a member's motion may be from the galaxy's own, for the turning of the galaxy itself. */
-const TURNING = 0.7;
 
 /** A star some survey recorded in another galaxy. */
 export interface Recorded {
@@ -131,7 +130,7 @@ function queryFor(g: GalaxyShape, where: string, what = COLUMNS.replaceAll(',', 
   return `SELECT ${what} FROM gaiadr4.gaia_source
 WHERE ${where}
 AND (pmra IS NULL OR (parallax < 5 * parallax_error
-AND ABS(pmra - ${east}) < ${TURNING} + 3 * pmra_error AND ABS(pmdec - ${north}) < ${TURNING} + 3 * pmdec_error))`;
+AND ABS(pmra - ${east}) < ${g.turning} + 3 * pmra_error AND ABS(pmdec - ${north}) < ${g.turning} + 3 * pmdec_error))`;
 }
 
 export function checkRows(csv: string, cap = ROW_CAP, columns = COLUMNS): void {
@@ -156,17 +155,30 @@ export function belongs(r: GaiaRow, g: GalaxyShape): boolean {
   // Gaia measures the motion of nearly every bright star. Faint ones in a crowd often have none.
   if (Number.isNaN(r.east)) return r.g > 18;
   return r.parallax < 5 * r.parallaxError
-    && Math.abs(r.east - g.motion[0]) < TURNING + 3 * r.eastError
-    && Math.abs(r.north - g.motion[1]) < TURNING + 3 * r.northError;
+    && Math.abs(r.east - g.motion[0]) < g.turning + 3 * r.eastError
+    && Math.abs(r.north - g.motion[1]) < g.turning + 3 * r.northError;
 }
 
 const fileOf = (name: string) => join(GALAXY_DIR, `${name}.csv.gz`);
 const tileName = (g: GalaxyShape, t: Tile) => `${g.id}/${t.level}-${t.pixel}`;
 const open = async (name: string) => readRows((await promisify(gunzip)(await readFile(fileOf(name)))).toString());
 
-/** Every star recorded around a place in the Magellanic Clouds that could be seen from there. */
+/** One request for all the bright stars near a place in Triangulum or Andromeda. */
+const brightAround = (g: GalaxyShape, p: AwayPlace): Circle => ({ name: `${p.id}/gaia`, from: 5, to: GAIA_TO + 0.5, radius: WIDEST / g.distance / DEG });
+
+/**
+ * Every star recorded around a place that could be seen from there. In Triangulum and Andromeda, motion alone is enough
+ * to tell members: an empty patch of sky nearby has 200 times fewer stars that pass (23 against 4,518 near Triangulum).
+ */
 export async function recordedAround(p: AwayPlace): Promise<Recorded[]> {
   const g = GALAXIES.find(({ id }) => id === p.galaxy)!;
+  if (hasSurvey(g.id)) {
+    const bright = (await open(brightAround(g, p).name)).filter((r) => belongs(r, g))
+      .map((r) => ({ ra: r.ra, dec: r.dec, v: gaiaToV(r.g, r.colour), bv: gaiaToBV(r.colour), id: r.id })).filter((r) => r.v < GAIA_TO);
+    // Hubble's stars have no numbers of their own. Theirs here are too small to be Gaia's.
+    const faint = (await hubbleAround(p)).flatMap((r, i) => (r.v < GAIA_TO ? [] : [{ ...r, id: String(i + 1) }]));
+    return [...bright, ...faint].map((r) => ({ ra: r.ra, dec: r.dec, absMag: r.v - nearness(g), colourIndex: r.bv, id: r.id }));
+  }
   const names = [...tilesFor(g).map((t) => tileName(g, t)), ...circlesFor(g, p).map((c) => c.name)];
   const rows = (await Promise.all(names.map(open))).flat();
   return rows.filter((r) => belongs(r, g))
@@ -213,12 +225,12 @@ async function main(only: string[]) {
   const places = PLACES.filter((p) => !only.length || only.includes(p.id));
   const galaxies = GALAXIES.filter((g) => places.some((p) => p.galaxy === g.id));
   const queue = [
-    ...galaxies.flatMap((g) => tilesFor(g).flatMap((t) => [
+    ...galaxies.filter((g) => !hasSurvey(g.id)).flatMap((g) => tilesFor(g).flatMap((t) => [
       { name: tileName(g, t), work: () => fetchTile(g, t) }, { name: lightName(g, t), work: () => fetchLight(g, t) },
     ])),
     ...places.flatMap((p) => {
       const g = GALAXIES.find(({ id }) => id === p.galaxy)!;
-      return circlesFor(g, p).map((c) => ({
+      return (hasSurvey(g.id) ? [brightAround(g, p)] : circlesFor(g, p)).map((c) => ({
         name: c.name,
         work: async () => {
           const csv = await runJob(queryFor(g, whereFor(p, c)));
@@ -246,7 +258,10 @@ async function main(only: string[]) {
   if (failed) {
     console.error(`${failed} requests failed. Run this again to continue.`);
     process.exitCode = 1;
-  } else console.log('Galaxy download complete');
+    return;
+  }
+  await Promise.all(places.map((p) => fetchHubble(GALAXIES.find(({ id }) => id === p.galaxy)!, p)));
+  console.log('Galaxy download complete');
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) await main(process.argv.slice(2));
