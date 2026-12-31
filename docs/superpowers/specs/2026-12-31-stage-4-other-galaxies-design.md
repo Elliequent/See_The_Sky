@@ -54,7 +54,12 @@ Because depth is estimated, the patterns of stars in these skies are not the tru
 
 ## The galactic centre
 
-It stays on the map as a marker that cannot be visited, with the reason: "Almost every star in this sky would have to be simulated." The stars there are packed so tightly, and hidden by so much dust, that well over 90% would be invented, far past the 50% limit. **[call]** This replaces the special trip planned earlier, and Elaine has still to confirm it.
+- You can look towards the black hole, but not visit it. **[call]** A sky there would be well over 90% simulated, because the stars are packed so tightly and hidden by so much dust. That is far past the 50% limit.
+- In Places, under Wonders, "Coming later" becomes **"Our galaxy's black hole"**, which can be chosen.
+- Choosing it keeps you by your current star, if that star is in the Milky Way. From another galaxy, it takes you home to the Sun first. The view turns to the true direction of Sagittarius A*, with a ring and note as for other landmarks. **[Elaine: a marker saying it is too far to be seen]**
+- The note: "The giant black hole at the centre of our galaxy is this way, about 26,700 light-years from Earth. It is too far away to see, and gives off no light." The distance is to be checked against its published source.
+- Nothing is simulated, so the corner still reads 0%.
+- This replaces the special trip planned earlier. Elaine has still to confirm it.
 
 ## Not included
 
