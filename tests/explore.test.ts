@@ -188,6 +188,15 @@ describe('in another galaxy', () => {
       ],
     });
   });
+  test('says when the glow is drawn, and where Hubble stopped', () => {
+    const notes = (id: string) => explore.statusText(starAt({ ...set, id }, 0), sky, 'shown', true).notes.join(' ');
+    const [drawn, stopped] = ['The glow is drawn from this galaxy\'s published shape and brightness, without its spiral arms.', 'Hubble\'s pictures end not far from here, so some fainter stars on one side are missing.'];
+    expect(notes('away/lmc-bar')).not.toMatch(/Hubble|drawn/);
+    expect(notes('away/m31-cloud')).toContain(drawn);
+    expect(notes('away/m31-cloud')).not.toContain('Hubble');
+    expect(notes('away/m33-disc')).toContain(drawn);
+    expect(notes('away/m33-disc')).toContain(stopped);
+  });
   test('tells real stars from simulated ones', () => {
     expect(explore.describe(host, known, clear)).toMatchObject({ source: 'Real star, estimated depth', fromHere: '16.3 light-years' });
     expect(explore.describe(host, invented, clear).source).toBe('Simulated star');

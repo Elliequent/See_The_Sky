@@ -36,6 +36,7 @@ You can visit a few places in the Large and Small Magellanic Clouds, Triangulum 
 - You always stand by a real recorded star. The bright stars around you are real too: Gaia recorded them in the Magellanic Clouds, and Gaia and Hubble in Triangulum and Andromeda.
 - How deep each star lies in its galaxy is estimated from the galaxy's published shape, so the patterns of stars are not the true ones.
 - Stars too faint to have been recorded are simulated, following the mixture of stars near the Sun. The corner always gives the share, counted from the finished file. A place that would be more than 50% simulated is left out.
+- Hubble's pictures of Triangulum end about 1,500 light-years to one side of each place there, so some fainter stars on that side are missing. The app says so.
 - The glow of the Magellanic Clouds follows the starlight Gaia recorded. The glow of Triangulum and Andromeda is drawn from their published shape and brightness, without spiral arms.
 - The Milky Way seen from outside is drawn from a published model. Its bright middle is held back so that its arms show, and how bright the arms are is a guess.
 - Dust inside these galaxies is taken as one average value, and their nebulae are not shown.

@@ -94,7 +94,11 @@ const folder = (p: AwayPlace) => join(RAW_DIR, 'galaxies', p.id);
 /** Arcseconds around a place that Hubble's stars have to fill. */
 const FILLED = 60;
 
-/** Stops a sky with a hole in it from being made: every eighth of the circle around the place needs stars, near and far. */
+/**
+ * Stops a sky with a hole beside you from being made: every eighth of the circle around the place needs stars, near and
+ * far. It can't see further out, where Hubble's own pictures end: around Triangulum's places that is about 450 parsecs away
+ * on one side, and the app says so.
+ */
 export function checkCovered(stars: { ra: number; dec: number }[], p: Pick<AwayPlace, 'id' | 'ra' | 'dec'>): void {
   const counts = new Uint32Array(16);
   for (const s of stars) {

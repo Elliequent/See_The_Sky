@@ -130,11 +130,15 @@ export function statusText(host: Star, sky: Sky, glow: GlowState, objectsLoaded:
   const { headline: simulated, rest } = shareText(simulatedShare(sky), isAway(host));
   const complete = (status: string) => (objectsLoaded ? status : `${status} Nebulae and galaxies could not be loaded.`);
   if (isAway(host)) {
+    const drawn = !/^away\/[ls]mc-/.test(host.source);
     return {
       status: complete('Partly simulated sky, with its glow and colours turned up.'), simulated, rest,
       notes: [
         'The stars are placed at estimated depths, so their patterns are not the true ones.',
         'Dust in this galaxy is taken to be the same everywhere, because it has not been mapped in depth.',
+        ...(drawn ? ['The glow is drawn from this galaxy\'s published shape and brightness, without its spiral arms.'] : []),
+        // Both places in Triangulum are near a side of the area Hubble covered.
+        ...(host.source.startsWith('away/m33-') ? ['Hubble\'s pictures end not far from here, so some fainter stars on one side are missing.'] : []),
       ],
     };
   }

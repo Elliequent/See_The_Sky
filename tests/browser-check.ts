@@ -881,7 +881,30 @@ async function places() {
     await page.keyboard.press('Escape');
     assert.ok(await page.locator('#menu').isHidden(), 'Esc should close the map from the search box too');
   };
-  await Promise.all([keyboard(), broken(), early(), ...[[1280, 800], [390, 780], [360, 640], [740, 360], [568, 320]].map(([width, height]) => layout({ width, height }))]);
+  /** A finger's first tap on a pin says what it is, and its second goes there, even where two pins overlap. */
+  const fingers = async () => {
+    const context = await browser!.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true });
+    const page = await context.newPage();
+    page.setDefaultTimeout(10_000);
+    await page.goto(base);
+    await ready(page);
+    const far = await farPlaces(page);
+    for (const [id, name] of [['m31', 'Andromeda Galaxy'], ['smc', 'Small Magellanic Cloud'], ['lmc', 'Large Magellanic Cloud']]) {
+      await page.getByRole('button', { name: 'Places', exact: true }).tap();
+      await page.locator('[data-group="galaxies"]').tap();
+      const pin = (await page.locator(`.pin[data-go="${id}"]`).boundingBox())!;
+      const tap = () => page.touchscreen.tap(pin.x + pin.width / 2, pin.y + pin.height / 2);
+      if (!(await page.locator(`.pin[data-go="${id}"].lit`).count())) await tap();
+      assert.equal(await page.locator('.list .lit').getAttribute('data-go'), far.find((p) => p.galaxy === id)!.id, `the first tap should light ${name}`);
+      assert.ok(await page.locator('#menu').isVisible(), 'the first tap should not leave');
+      await tap();
+      await page.locator('#menu').waitFor({ state: 'hidden', timeout: 3000 });
+      await arrived(page);
+      assert.equal(await place(page), name);
+    }
+    await context.close();
+  };
+  await Promise.all([keyboard(), broken(), early(), fingers(), ...[[1280, 800], [390, 780], [360, 640], [740, 360], [568, 320]].map(([width, height]) => layout({ width, height }))]);
 }
 
 /** On a computer four times slower, the sky can still be moved while the glow is being worked out. */

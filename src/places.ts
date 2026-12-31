@@ -135,6 +135,7 @@ export function createPlaces(app: {
     return b;
   }
 
+  const trips = new WeakMap<HTMLElement, { go: () => void; its?: Group }>();
   function pin(id: string, name: string, star: Star | null, at: { x: number; y: number }, inGroup: boolean, go: () => void, its?: Group) {
     const b = make('button', `pin${inGroup ? '' : ' dim'}`);
     b.type = 'button';
@@ -145,16 +146,28 @@ export function createPlaces(app: {
     b.style.setProperty('--tint', star ? accentFor(star.colourIndex) : TINT);
     position(b, at);
     b.append(make('span', '', name));
+    trips.set(b, { go, its });
     // A finger can't hover, so its first tap only says what this is.
     let known = true;
-    b.addEventListener('pointerdown', (e) => (known = e.pointerType !== 'touch' || lit === id));
-    b.addEventListener('click', () => {
-      if (known) return leaveFor(go);
-      if (its && its !== group) show(its);
-      light(id);
+    b.addEventListener('pointerdown', (e) => (known = e.pointerType !== 'touch' || pinAt(e, b).classList.contains('lit')));
+    b.addEventListener('click', (e) => {
+      const meant = e.detail ? pinAt(e, b) : b;
+      const trip = trips.get(meant)!;
+      if (known) return leaveFor(trip.go);
+      if (trip.its && trip.its !== group) show(trip.its);
+      light(meant.dataset.go!);
       menu.querySelector('.list .lit')?.scrollIntoView({ block: 'nearest' });
     });
     return b;
+  }
+
+  /** Where pins overlap, the one whose middle is nearest is meant, not the one on top. */
+  function pinAt(e: MouseEvent, on: HTMLElement): HTMLElement {
+    const from = (p: HTMLElement) => {
+      const { x, y, width, height } = p.getBoundingClientRect();
+      return Math.hypot(x + width / 2 - e.clientX, y + height / 2 - e.clientY);
+    };
+    return [...menu.querySelectorAll<HTMLElement>('button.pin:not(.dim)')].reduce((best, p) => (from(p) < from(best) ? p : best), on);
   }
 
   function position(e: HTMLElement, { x, y }: { x: number; y: number }) {
@@ -390,11 +403,12 @@ export function createPlaces(app: {
   menu.addEventListener('click', (e) => {
     if (!(e.target as Element).closest('button, .disc, .side')) toggle();
   });
-  for (const kind of ['pointerover', 'focusin'] as const) {
+  for (const kind of ['pointerover', 'pointermove', 'focusin'] as const) {
     menu.addEventListener(kind, (e) => {
       if (e instanceof PointerEvent && e.pointerType === 'touch') return;
-      const id = (e.target as Element).closest<HTMLElement>('[data-go]')?.dataset.go;
-      if (id && id !== lit) light(id);
+      const over = (e.target as Element).closest<HTMLElement>('[data-go]');
+      const meant = over && e instanceof PointerEvent && over.matches('.pin') ? pinAt(e, over) : over;
+      if (meant && !meant.classList.contains('lit')) light(meant.dataset.go!);
     });
   }
   menu.addEventListener('keydown', (e) => {

@@ -17,14 +17,14 @@ Stand inside another galaxy and look back at ours. The sky should feel grand, an
 
 ## Which galaxies [call]
 
-To stay under 50%, a survey must have recorded stars down to about 60 times the Sun's brightness (absolute magnitude about 0.3). That comes from the 8,714 catalogued stars visible from Earth. The shares below are counted from the finished files.
+To stay under 50%, a survey must have recorded stars down to about 60 times the Sun's brightness (absolute magnitude about 0.3). That comes from the 8,714 catalogued stars visible from Earth. The shares below are counted from the finished files, and rounded up as on screen.
 
 | Galaxy | Light-years | Star list | Simulated |
 |---|---|---|---|
-| Large Magellanic Cloud | 160,000 | Gaia DR4 | 4% by the Tarantula, 11% in the bar, 12% in the disc |
+| Large Magellanic Cloud | 160,000 | Gaia DR4 | 5% by the Tarantula, 12% in the bar, 13% in the disc |
 | Small Magellanic Cloud | 200,000 | Gaia DR4 | 9% in the middle, 7% by the nursery |
 | Triangulum | 2.7 million | Gaia DR4 and Hubble PHATTER | 21% by the star cloud, 22% in the southern disc |
-| Andromeda | 2.5 million | Gaia DR4 and Hubble PHAST | 15% by the star cloud, 14% near the rim. Its crowded centre is not offered |
+| Andromeda | 2.5 million | Gaia DR4 and Hubble PHAST | 16% by the star cloud, 14% near the rim. Its crowded centre is not offered |
 
 Beyond these, detailed surveys mostly cover small patches of small galaxies.
 
