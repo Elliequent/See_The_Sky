@@ -731,6 +731,24 @@ async function awayBroken() {
   await page.locator('.list button', { hasText: 'In its heart' }).waitFor();
 }
 
+/** In another galaxy the corner has more to say, and the menu still keeps clear of it. */
+async function awayMenu() {
+  await Promise.all([[1280, 800], [390, 780], [360, 640], [740, 360], [568, 320]].map(async ([width, height]) => {
+    const { page, problems } = await open(undefined, { width, height });
+    await ready(page);
+    await goFar(page, 'lmc-bar');
+    await arrived(page);
+    await page.getByRole('button', { name: 'Places', exact: true }).click();
+    const groups = (await page.locator('.groups').boundingBox())!;
+    assert.ok(await page.locator('#simulated').isVisible(), `the share is always shown at ${width}`);
+    for (const line of ['#simulated', '#rest', '#status']) {
+      if (!(await page.locator(line).isVisible())) continue;
+      assert.ok(!overlap(groups, (await page.locator(line).boundingBox())!), `${line} should not run under the groups at ${width}`);
+    }
+    assert.deepEqual(problems, []);
+  }));
+}
+
 /** The star map: nothing overlaps, and the keyboard is enough. */
 async function places() {
   const layout = async (size: { width: number; height: number }) => {
@@ -911,7 +929,7 @@ try {
   hostedSite = await preview({ ...site, base: '/See_The_Sky/', preview: { port: 5198, host: '127.0.0.1' } });
   hostedBase = hostedSite.resolvedUrls!.local[0];
   browser = await chromium.launch({ channel: 'msedge', args: ['--enable-unsafe-swiftshader'] });
-  const checks = { mainFlow, starlight, phone, smallScreens, graphicsReset, slowLoad, strayClicks, travelling, edge, changedMind, brokenTrip, glow, glowOrder, glowMissing, insideNebula, nebulaDetails, landmarks, places, otherGalaxy, awayAndBack, awayBroken, slowComputer, hosted, missingData, noGraphics };
+  const checks = { mainFlow, starlight, phone, smallScreens, graphicsReset, slowLoad, strayClicks, travelling, edge, changedMind, brokenTrip, glow, glowOrder, glowMissing, insideNebula, nebulaDetails, landmarks, places, otherGalaxy, awayAndBack, awayBroken, awayMenu, slowComputer, hosted, missingData, noGraphics };
   // Names after the command run only those checks.
   const only = process.argv.slice(2);
   const chosen = Object.entries(checks).filter(([name]) => !only.length || only.includes(name));
