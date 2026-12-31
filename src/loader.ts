@@ -1,3 +1,5 @@
+import { decodeAway, decodeGlow } from './away.ts';
+import type { Away, AwayGlow, AwaySet } from './away.ts';
 import { blocksFor, decodeBlock } from './blocks.ts';
 import { decode } from './catalogue.ts';
 import type { Catalogue, StarRef, StarSet } from './catalogue.ts';
@@ -75,6 +77,18 @@ export class StarStore {
 
   /** Nebulae, galaxies and places to visit. */
   objects = this.once(async (): Promise<Objects> => JSON.parse(new TextDecoder().decode(await this.get('objects.json'))));
+
+  /** The other galaxies, and where to stand in them. */
+  away = this.once(async (): Promise<Away> => JSON.parse(new TextDecoder().decode(await this.get('away/index.json'))));
+
+  /** Everything that can be seen from a place in another galaxy. Rejects rather than leaving some out. */
+  async awaySky(place: string, signal: AbortSignal): Promise<{ stars: AwaySet; glow: AwayGlow }> {
+    const [stars, glow] = await Promise.all([
+      this.get(`away/${place}.bin`, signal), this.get(`away/${place}.glow.bin`, signal).then(unpack),
+    ]);
+    signal.throwIfAborted();
+    return { stars: decodeAway(`away/${place}`, stars), glow: decodeGlow(glow) };
+  }
 
   /** Remembers what was loaded, but not a failure, so asking again tries again. */
   private once<T>(load: () => Promise<T>): () => Promise<T> {

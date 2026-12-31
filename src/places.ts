@@ -1,24 +1,34 @@
 /** The Places menu: a map of our part of the Galaxy from above, with a list beside it. */
 import { accentFor } from './accent.ts';
+import type { Away, FarPlace } from './away.ts';
 import type { StarSet } from './catalogue.ts';
 import { toGalactic } from './dust.ts';
-import { distanceFromEarth, formatDistance, titleOf } from './explore.ts';
+import { distanceFromEarth, formatDistance, isAway, titleOf } from './explore.ts';
 import type { Star } from './explore.ts';
 import type { Group, Landmark } from './objects.ts';
 import type { Vec3 } from './observer.ts';
+import { MILKY_WAY_PATCH } from './objects.ts';
 import { isSun, starColour } from './sky.ts';
 
 /** How far the measured stars reach, in parsecs. The rim of the map. */
 const REACH = 1000;
 /** Only stars with at least this true brightness are dots on the map. */
 const DOT_MAG = -1.6;
+/** Parsecs from the middle of our galaxy to the rim of the map of galaxies. */
+const FAR_REACH = 1_000_000;
+/** How big each galaxy is drawn on that map, against the rim. Not to scale: they would be too small to see. */
+const FAR_SIZE: Record<string, number> = { lmc: 0.03, smc: 0.022, m33: 0.045, m31: 0.085 };
+const TINT = '#dfe5ff';
 
-const GROUPS: Record<Group, string> = { clusters: 'Clusters', nebulae: 'Nebulae', stars: 'Stars', wonders: 'Wonders' };
+const GROUPS: Record<Group, string> = { clusters: 'Clusters', nebulae: 'Nebulae', stars: 'Stars', wonders: 'Wonders', galaxies: 'Galaxies' };
+/** Circles on each map: how far out, as a share of its reach, and what to call them. */
+const RINGS: [share: number, name: string, rim: boolean][] = [[500 / 3262, '500 light-years', false], [1500 / 3262, '1,500', false], [1, '3,260', true]];
+const FAR_RINGS: [share: number, name: string, rim: boolean][] = [[200_000 / 3.26156e6, '200,000 light-years', false], [1e6 / 3.26156e6, '1 million', false], [1, '3.3 million', true]];
 type Side = 'right' | 'left' | 'top' | 'bottom';
 const SIDES: Side[] = ['right', 'left', 'bottom', 'top'];
 /** The best side for each name on the map. Names not listed go on the right. */
 const SIDE: Record<string, Side> = {
-  sun: 'left', trappist: 'top', peg51: 'left', polaris: 'left', pleiades: 'left', taurus: 'left', bh1: 'left', ring: 'bottom',
+  sun: 'left', trappist: 'top', peg51: 'left', polaris: 'left', pleiades: 'left', taurus: 'left', bh1: 'left', ring: 'bottom', smc: 'left', sgra: 'left',
 };
 
 /**
@@ -33,11 +43,23 @@ export function mapPoint(p: Vec3): { x: number; y: number } {
   return { x: -left * r, y: ahead * r };
 }
 
+/** Where a galaxy is on the map of galaxies: as mapPoint, but with the middle of ours in the middle, and 1 at a million parsecs. */
+export function localPoint(p: Vec3): { x: number; y: number } {
+  const [ahead, left] = toGalactic([0, 1, 2].map((k) => p[k] - MILKY_WAY_PATCH.pos[k]) as Vec3);
+  const away = Math.hypot(ahead, left);
+  if (away === 0) return { x: 0, y: 0 };
+  const r = Math.min(1, Math.sqrt(away / FAR_REACH)) / away;
+  return { x: -left * r, y: ahead * r };
+}
+
 /** What the menu needs to know about the app. */
 export interface PlacesState {
   /** Null until they are loaded. */
   landmarks: Landmark[] | null;
   failed: boolean;
+  /** The other galaxies, or null until they are loaded. */
+  away: Away | null;
+  awayFailed: boolean;
   host: Star;
 }
 
@@ -64,7 +86,9 @@ export function createPlaces(app: {
   sun: Star;
   stars: StarSet[];
   state: () => PlacesState;
-  go: (star: Star, landmark?: Landmark) => void;
+  /** Without a star, a landmark is looked at from where you are. */
+  go: (star: Star | null, landmark?: Landmark) => void;
+  goAway: (place: FarPlace, galaxy: Away['galaxies'][number]) => void;
   retry: () => void;
   /** Where the small pictures are. */
   cards: string;
@@ -74,69 +98,81 @@ export function createPlaces(app: {
   let lit = 'sun';
   let chart: HTMLCanvasElement | null = null;
 
-  const isHere = (s: Star) => {
+  const isHere = (s: Star | null) => {
     const { host } = app.state();
-    return s.source === host.source && s.row === host.row;
+    return s !== null && s.source === host.source && s.row === host.row;
   };
 
-  /** One line of the list. The Sun has no landmark, because it is home. */
-  function row(star: Star, l?: Landmark) {
+  /** One line of the list. */
+  function line(id: string, star: Star | null, name: string, far: string, text: string, go: () => void) {
     const b = make('button');
     b.type = 'button';
-    b.dataset.go = l?.id ?? 'sun';
-    b.style.setProperty('--tint', accentFor(star.colourIndex));
+    b.dataset.go = id;
+    b.style.setProperty('--tint', star ? accentFor(star.colourIndex) : TINT);
     const here = isHere(star);
     if (here) b.setAttribute('aria-current', 'true');
-    const far = !l ? 'Home' : l.pos && l.id !== 'edge' ? formatDistance(Math.hypot(...l.pos)) : distanceFromEarth(star);
-    const which = star.name ?? 'a star without a name';
-    const stand = !l || star.name === l.name ? '' : !l.pos || l.id === 'edge' ? ` You stand by ${which}.` : ` You stand by ${which}, ${formatDistance(l.off)} from it.`;
-    b.append(make('b', '', l?.name ?? 'The Sun'), make('small', '', here ? 'You are here' : far),
-      make('span', '', `${l?.text ?? 'Home. The sky you know, from Earth.'}${stand}`));
     // Only downloaded once it is on show.
     const card = make('i');
-    card.style.backgroundImage = `url("${app.cards}${l?.id ?? 'sun'}.jpg")`;
-    b.append(card);
-    b.addEventListener('click', () => choose(star, l));
+    card.style.backgroundImage = `url("${app.cards}${id}.jpg")`;
+    b.append(make('b', '', name), make('small', '', here ? 'You are here' : far), make('span', '', text), card);
+    b.addEventListener('click', () => leaveFor(go));
     return b;
   }
 
-  function pin(id: string, name: string, star: Star, l: Landmark | undefined, inGroup: boolean) {
+  /** The Sun has no landmark, because it is home. */
+  function row(star: Star | null, l?: Landmark) {
+    const far = !l ? 'Home' : l.pos && l.id !== 'edge' ? formatDistance(Math.hypot(...l.pos)) : distanceFromEarth(star!);
+    const which = star?.name ?? 'a star without a name';
+    const stand = !l || !star || star.name === l.name ? '' : !l.pos || l.id === 'edge' ? ` You stand by ${which}.` : ` You stand by ${which}, ${formatDistance(l.off)} from it.`;
+    return line(l?.id ?? 'sun', star, l?.name ?? 'The Sun', far, `${l?.text ?? 'Home. The sky you know, from Earth.'}${stand}`, () => app.go(star, l));
+  }
+
+  function farRow(p: FarPlace, away: Away) {
+    const g = away.galaxies.find(({ id }) => id === p.galaxy)!;
+    const text = `${p.text} ${formatDistance(Math.hypot(...g.pos))} away. ${Math.ceil(100 * p.simulated - 1e-9)}% of its stars are simulated.`;
+    const b = line(p.id, p.star, p.name, g.name, text, () => app.goAway(p, g));
+    b.dataset.in = g.id;
+    return b;
+  }
+
+  function pin(id: string, name: string, star: Star | null, at: { x: number; y: number }, inGroup: boolean, go: () => void, its?: Group) {
     const b = make('button', `pin${inGroup ? '' : ' dim'}`);
     b.type = 'button';
     // The list does the same for the keyboard, in a better order.
     b.tabIndex = -1;
     b.setAttribute('aria-hidden', 'true');
     b.dataset.go = id;
-    b.style.setProperty('--tint', accentFor(star.colourIndex));
-    position(b, star.pos);
+    b.style.setProperty('--tint', star ? accentFor(star.colourIndex) : TINT);
+    position(b, at);
     b.append(make('span', '', name));
     // A finger can't hover, so its first tap only says what this is.
     let known = true;
     b.addEventListener('pointerdown', (e) => (known = e.pointerType !== 'touch' || lit === id));
     b.addEventListener('click', () => {
-      if (known) return choose(star, l);
-      if (l && l.group !== group) show(l.group);
+      if (known) return leaveFor(go);
+      if (its && its !== group) show(its);
       light(id);
-      menu.querySelector(`.list [data-go="${id}"]`)?.scrollIntoView({ block: 'nearest' });
+      menu.querySelector('.list .lit')?.scrollIntoView({ block: 'nearest' });
     });
     return b;
   }
 
-  function position(e: HTMLElement, p: Vec3) {
-    const { x, y } = mapPoint(p);
+  function position(e: HTMLElement, { x, y }: { x: number; y: number }) {
     e.style.left = `${50 + 49 * x}%`;
     e.style.top = `${50 - 49 * y}%`;
   }
 
-  function choose(star: Star, l?: Landmark) {
+  function leaveFor(go: () => void) {
     close();
     canvas.focus({ preventScroll: true });
-    app.go(star, l);
+    go();
   }
 
+  /** A line and its pin light up together. A galaxy has one pin for all its places, which stands for the first. */
   function light(id: string) {
-    lit = id;
-    for (const e of menu.querySelectorAll<HTMLElement>('[data-go]')) e.classList.toggle('lit', e.dataset.go === id);
+    const line = menu.querySelector<HTMLElement>(`.list :is([data-go="${id}"], [data-in="${id}"])`);
+    lit = line?.dataset.go ?? id;
+    for (const e of menu.querySelectorAll<HTMLElement>('[data-go]')) e.classList.toggle('lit', e.dataset.go === lit || e.dataset.go === line?.dataset.in);
     settleNames();
   }
 
@@ -148,6 +184,7 @@ export function createPlaces(app: {
       && taken.every((b) => a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom);
     const toward = menu.querySelector('.toward');
     if (toward) taken.push(toward.getBoundingClientRect());
+    taken.push(document.getElementById('simulated')!.getBoundingClientRect());
     const pins = [...menu.querySelectorAll<HTMLElement>('.pin')];
     const rank = (p: HTMLElement) => (p.classList.contains('lit') ? 0 : p.classList.contains('here') ? 1 : p.dataset.go === 'sun' ? 3 : 2);
     for (const p of pins.sort((a, b) => rank(a) - rank(b))) {
@@ -169,20 +206,24 @@ export function createPlaces(app: {
     draw();
   }
 
+  function waiting(failed: boolean, what: string) {
+    const note = make('div', 'waiting');
+    note.append(make('p', '', failed ? `The list of ${what} could not be loaded.` : `Loading ${what}…`));
+    if (failed) {
+      const again = make('button', 'again', 'Try again');
+      again.type = 'button';
+      again.addEventListener('click', app.retry);
+      note.append(again);
+    }
+    return note;
+  }
+
   function draw() {
-    const { landmarks, failed, host } = app.state();
+    const { landmarks, failed, away, awayFailed, host } = app.state();
     menu.replaceChildren();
     chart = null;
     if (!landmarks) {
-      const note = make('div', 'waiting');
-      note.append(make('p', '', failed ? 'The list of places could not be loaded.' : 'Loading places…'));
-      if (failed) {
-        const again = make('button', 'again', 'Try again');
-        again.type = 'button';
-        again.addEventListener('click', app.retry);
-        note.append(again);
-      }
-      menu.append(note);
+      menu.append(waiting(failed, 'places'));
       return;
     }
 
@@ -201,13 +242,9 @@ export function createPlaces(app: {
     }
     const list = make('div', 'list');
     list.append(row(sun), ...landmarks.filter((l) => l.group === group).map((l) => row(l.star, l)));
-    if (group === 'wonders') {
-      const later = make('button');
-      later.type = 'button';
-      later.disabled = true;
-      later.append(make('b', '', 'Galactic centre'), make('small', '', 'Coming later'),
-        make('span', '', 'Stars circling a giant black hole. Mostly simulated.'));
-      list.append(later);
+    if (group === 'galaxies') {
+      if (away) list.append(...away.places.map((p) => farRow(p, away)));
+      else list.append(waiting(awayFailed, 'other galaxies'));
     }
     side.append(groups, list);
 
@@ -215,23 +252,32 @@ export function createPlaces(app: {
     const disc = make('div', 'disc');
     chart = make('canvas');
     chart.setAttribute('role', 'img');
-    chart.setAttribute('aria-label', 'Map of the stars within 3,260 light-years of the Sun, seen from above the Galaxy');
+    const far = group === 'galaxies';
+    chart.setAttribute('aria-label', far ? 'Map of our galaxy and four others near it, seen from above ours' : 'Map of the stars within 3,260 light-years of the Sun, seen from above the Galaxy');
     disc.append(chart);
-    for (const [ly, name] of [[500, '500 light-years'], [1500, '1,500'], [3260, '3,260']] as const) {
+    for (const [share, name, rim] of far ? FAR_RINGS : RINGS) {
       const ring = make('span', 'ring', name);
-      const r = 49 * Math.sqrt(ly / 3262);
-      const rim = ly === 3260;
+      const r = 49 * Math.sqrt(share);
       ring.style.left = `${50 - (rim ? 0 : r * Math.SQRT1_2)}%`;
       ring.style.top = `${rim ? 97 : 50 + r * Math.SQRT1_2}%`;
       disc.append(ring);
     }
-    disc.append(make('span', 'toward', '↑ Galactic centre'));
-    disc.append(pin('sun', 'The Sun', sun, undefined, true), ...landmarks.map((l) => pin(l.id, l.name, l.star, l, l.group === group)));
-    if (!isSun(host) && !landmarks.some((l) => isHere(l.star))) {
+    if (far) {
+      disc.append(pin('sun', 'The Milky Way', sun, { x: 0, y: 0 }, true, () => app.go(sun)));
+      for (const g of away?.galaxies ?? []) {
+        const [first] = away!.places.filter((p) => p.galaxy === g.id);
+        disc.append(pin(g.id, g.name, null, localPoint(g.pos), true, () => app.goAway(first, g), group));
+      }
+    } else {
+      disc.append(make('span', 'toward', '↑ Galactic centre'));
+      disc.append(pin('sun', 'The Sun', sun, mapPoint(sun.pos), true, () => app.go(sun)),
+        ...landmarks.map((l) => pin(l.id, l.name, l.star, mapPoint(l.star?.pos ?? l.pos!), l.group === group, () => app.go(l.star, l), l.group)));
+    }
+    if (!far && !isAway(host) && !isSun(host) && !landmarks.some((l) => isHere(l.star))) {
       const here = make('div', 'pin here');
       here.style.setProperty('--tint', accentFor(host.colourIndex));
       here.title = titleOf(host);
-      position(here, host.pos);
+      position(here, mapPoint(host.pos));
       here.append(make('span', '', 'You are here'));
       disc.append(here);
     }
@@ -256,6 +302,7 @@ export function createPlaces(app: {
     g.fillStyle = field;
     circle(r);
     g.fill();
+    if (group === 'galaxies') return drawGalaxies(g, mid, r, circle);
     for (const s of app.stars) {
       for (let i = 0; i < s.count; i++) {
         const mag = s.absMag[i];
@@ -272,8 +319,9 @@ export function createPlaces(app: {
     g.globalAlpha = 1;
     g.lineWidth = devicePixelRatio;
     g.strokeStyle = 'rgb(255 255 255 / 0.22)';
-    for (const ly of [500, 1500]) {
-      circle(r * Math.sqrt(ly / 3262));
+    for (const [share, , rim] of RINGS) {
+      if (rim) continue;
+      circle(r * Math.sqrt(share));
       g.stroke();
     }
     // Dashed, because it is where our measurements stop, not where the stars do.
@@ -284,14 +332,38 @@ export function createPlaces(app: {
     g.stroke();
   }
 
+  function drawGalaxies(g: CanvasRenderingContext2D, mid: number, r: number, circle: (radius: number) => void) {
+    g.lineWidth = devicePixelRatio;
+    g.strokeStyle = 'rgb(255 255 255 / 0.22)';
+    for (const [share] of FAR_RINGS) {
+      circle(r * Math.sqrt(share));
+      g.stroke();
+    }
+    const blob = (x: number, y: number, size: number) => {
+      const glow = g.createRadialGradient(mid + r * x, mid - r * y, 0, mid + r * x, mid - r * y, r * size);
+      glow.addColorStop(0, 'rgb(255 236 205 / 0.9)');
+      glow.addColorStop(0.3, 'rgb(190 200 255 / 0.35)');
+      glow.addColorStop(1, 'rgb(150 170 255 / 0)');
+      g.fillStyle = glow;
+      g.fillRect(0, 0, 2 * mid, 2 * mid);
+    };
+    blob(0, 0, 0.11);
+    for (const { id, pos } of app.state().away?.galaxies ?? []) {
+      const { x, y } = localPoint(pos);
+      blob(x, y, FAR_SIZE[id] ?? 0.04);
+    }
+  }
+
   /** While the list is loading there is no button, so the menu itself holds the focus. */
   const focusGroup = () => (menu.querySelector<HTMLElement>('[aria-pressed="true"], .again') ?? menu).focus({ preventScroll: true });
 
   function open() {
-    const { landmarks } = app.state();
+    const { landmarks, away } = app.state();
     const here = landmarks?.find((l) => isHere(l.star));
+    const far = away?.places.find((p) => isHere(p.star));
     if (here) group = here.group;
-    lit = here?.id ?? 'sun';
+    if (far) group = 'galaxies';
+    lit = far?.id ?? here?.id ?? 'sun';
     menu.show();
     canvas.inert = true;
     document.body.classList.add('places-open');

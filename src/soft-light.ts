@@ -2,6 +2,7 @@ import {
   ClampToEdgeWrapping, DataTexture, DataUtils, HalfFloatType, LinearFilter, Mesh, PlaneGeometry, RGBAFormat, RepeatWrapping,
   ShaderMaterial, Vector2, Vector3, Vector4,
 } from 'three';
+import type { AwayGlow } from './away.ts';
 import { toGalactic } from './dust.ts';
 import { MAP_HEIGHT, MAP_WIDTH } from './glow.ts';
 import { GLOW_BOOST, shownStrength } from './objects.ts';
@@ -23,6 +24,10 @@ uniform vec2 size;
 uniform float slope, amount;
 uniform sampler2D map;
 uniform mat3 toMap;
+// Another galaxy's sky has a picture of ours in it. A reach of 0 means there is none.
+uniform sampler2D portrait;
+uniform vec3 portraitDir, portraitRight, portraitUp;
+uniform float portraitReach;
 uniform int count;
 uniform vec3 towards[${MOST}], along[${MOST}], tint[${MOST}];
 uniform vec4 shape[${MOST}];
@@ -40,6 +45,11 @@ void main() {
     if (amount > 0.0) {
       vec3 g = toMap * d;
       vec3 measured = texture2D(map, vec2(atan(g.y, g.x) / 6.2831853, 0.5 - asin(clamp(g.z, -1.0, 1.0)) / 3.14159265)).rgb;
+      float ahead = dot(d, portraitDir);
+      if (portraitReach > 0.0 && ahead > 0.0) {
+        vec2 at = vec2(dot(d, portraitRight), -dot(d, portraitUp)) / (ahead * portraitReach);
+        if (max(abs(at.x), abs(at.y)) < 1.0) measured += texture2D(portrait, at * 0.5 + 0.5).rgb;
+      }
       // The stars' own colours, turned up.
       float grey = dot(measured, vec3(0.2126, 0.7152, 0.0722));
       light = max(vec3(0.0), mix(vec3(grey), measured, 2.1)) * vec3(0.9, 0.98, 1.22) * ${GLOW_BOOST.toFixed(1)} * amount;
@@ -74,6 +84,8 @@ export class SoftLight {
     size: { value: new Vector2(1, 1) }, slope: { value: 1 }, amount: { value: 0 }, map: { value: this.texture },
     // Three.js stores matrices by column, so each axis here fills one column.
     toMap: { value: [[1, 0, 0], [0, 1, 0], [0, 0, 1]].flatMap((axis) => toGalactic(axis as Vec3)) },
+    portrait: { value: new DataTexture(new Uint16Array(4), 1, 1, RGBAFormat, HalfFloatType) }, portraitReach: { value: 0 },
+    portraitDir: { value: new Vector3() }, portraitRight: { value: new Vector3() }, portraitUp: { value: new Vector3() },
     count: { value: 0 }, towards: { value: vectors() }, along: { value: vectors() }, tint: { value: vectors() },
     shape: { value: Array.from({ length: MOST }, () => new Vector4(1, 1, 0, 0)) },
   };
@@ -92,19 +104,34 @@ export class SoftLight {
   }
 
   setPatches(looks: PatchLook[]): void {
-    this.patches = looks.filter((p) => p.strength > 0).sort((a, b) => b.strength - a.strength);
+    this.patches = looks.filter((p) => p.strength > 0 && !p.pictured).sort((a, b) => b.strength - a.strength);
   }
 
   /** Null takes the glow away at once. */
-  setGlow(map: Float32Array | null, now: number): void {
-    this.appeared = map ? now : 0;
-    this.uniforms.amount.value = 0;
-    if (!map) return;
+  setGlow(glow: Float32Array | AwayGlow | null, now: number): void {
+    const u = this.uniforms;
+    this.appeared = glow ? now : 0;
+    u.amount.value = 0;
+    u.portraitReach.value = 0;
+    if (!glow) return;
     const data = this.texture.image.data as Uint16Array;
+    const measured = glow instanceof Float32Array;
     for (let i = 0; i < MAP_WIDTH * MAP_HEIGHT; i++) {
-      for (let k = 0; k < 3; k++) data[4 * i + k] = DataUtils.toHalfFloat(Math.min(65_000, map[3 * i + k]));
+      for (let k = 0; k < 3; k++) data[4 * i + k] = measured ? DataUtils.toHalfFloat(Math.min(65_000, glow[3 * i + k])) : glow.glow[3 * i + k];
     }
     this.texture.needsUpdate = true;
+    if (measured) return;
+    const { dir, right, up, half, side, light } = glow.portrait;
+    const pixels = new Uint16Array(4 * side * side);
+    for (let i = 0; i < side * side; i++) pixels.set(light.subarray(3 * i, 3 * i + 3), 4 * i);
+    u.portrait.value.dispose();
+    u.portrait.value = new DataTexture(pixels, side, side, RGBAFormat, HalfFloatType);
+    u.portrait.value.minFilter = u.portrait.value.magFilter = LinearFilter;
+    u.portrait.value.needsUpdate = true;
+    u.portraitDir.value.set(...dir);
+    u.portraitRight.value.set(...right);
+    u.portraitUp.value.set(...up);
+    u.portraitReach.value = half;
   }
 
   /** Gets ready to draw a view. Returns whether the glow is still fading in, so another picture is needed. */

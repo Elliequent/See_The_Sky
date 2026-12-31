@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { PatchLook } from '../src/objects.ts';
 import { describe, expect, it } from 'vitest';
 import { LY_PER_PC, canVisit } from '../src/explore.ts';
-import { FAINTEST, lookOf, shownStrength, canPointAt } from '../src/objects.ts';
+import { FAINTEST, MILKY_WAY_PATCH, lookOf, patchesFrom, shownStrength, canPointAt } from '../src/objects.ts';
 import type { Objects, Patch } from '../src/objects.ts';
 import type { Vec3 } from '../src/observer.ts';
 import { evenDust } from './helpers.ts';
@@ -41,13 +41,14 @@ describe('nebulae, galaxies and landmarks', () => {
       .toEqual(['Andromeda Galaxy', 'Large Magellanic Cloud', 'Small Magellanic Cloud', 'Triangulum Galaxy']);
   });
 
-  it('has all 22 landmarks in their groups', () => {
+  it('has all 23 landmarks in their groups', () => {
     const inGroup = (g: string) => landmarks.filter((l) => l.group === g).length;
-    expect(['clusters', 'nebulae', 'stars', 'wonders'].map(inGroup)).toEqual([4, 7, 6, 5]);
+    expect(['clusters', 'nebulae', 'stars', 'wonders'].map(inGroup)).toEqual([4, 7, 6, 6]);
   });
 
   it('stands on a star that can be visited, close to the landmark', () => {
     for (const l of landmarks) {
+      if (!l.star) continue;
       expect(canVisit(l.star), l.name).toBe(true);
       if (l.id !== 'edge') expect(l.off * LY_PER_PC, l.name).toBeLessThanOrEqual(15);
       expect(l.pos === null, l.name).toBe(l.off === 0);
@@ -132,7 +133,7 @@ describe('how a nebula looks from a place', () => {
   });
 
   it('hardly moves if it is another galaxy', () => {
-    const deneb = landmarks.find((l) => l.id === 'deneb')!.star.pos;
+    const deneb = landmarks.find((l) => l.id === 'deneb')!.star!.pos;
     const [a, b] = [HOME, deneb].map((p) => lookOf(patch('Andromeda Galaxy'), p, CLEAR).dir);
     expect(Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) / DEG).toBeLessThan(0.1);
   });
@@ -146,7 +147,7 @@ describe('how a nebula looks from a place', () => {
   it('fills the view from the nebulae’s landmarks', () => {
     for (const id of ['helix', 'dumbbell', 'ring', 'orion', 'veil', 'namerica']) {
       const l = landmarks.find((o) => o.id === id)!;
-      const look = lookOf(patches.find((p) => p.id === l.patch)!, l.star.pos, CLEAR);
+      const look = lookOf(patches.find((p) => p.id === l.patch)!, l.star!.pos, CLEAR);
       expect(look.long / DEG, id).toBeGreaterThan(2);
       expect(look.strength, id).toBeGreaterThan(20);
     }
@@ -159,4 +160,35 @@ it('only what can be seen, and is not all around, can be pointed at', () => {
   expect(canPointAt({ ...look, strength: 0 })).toBe(false);
   expect(canPointAt({ ...look, strength: 2 })).toBe(false);
   expect(canPointAt({ ...look, long: 2 })).toBe(false);
+});
+
+describe('what is in the sky of another galaxy', () => {
+  const patch = (name: string, kind: Patch['kind']): Patch => ({ id: name, name, kind, what: '', pos: [1e5, 0, 0], long: 10, wide: 10, tilt: 0, light: 1, source: '' });
+  const all = [patch('Orion Nebula', 'gas'), patch('Andromeda Galaxy', 'galaxy'), patch('Triangulum Galaxy', 'galaxy')];
+
+  it('is every galaxy but that one, and ours', () => {
+    expect(patchesFrom(all, 'Andromeda Galaxy').map((p) => p.name)).toEqual(['Triangulum Galaxy', 'The Milky Way']);
+    expect(patchesFrom(all, null)).toBe(all);
+  });
+  it('has the Milky Way big enough to click, but drawn only as its own picture', () => {
+    const lmc: Vec3 = [2_800, 17_000, -46_500];
+    const look = lookOf(MILKY_WAY_PATCH, lmc, evenDust(0));
+    expect(look.long * 180 / Math.PI).toBeGreaterThan(12);
+    expect(look.long * 180 / Math.PI).toBeLessThan(25);
+    expect(look.pictured).toBe(true);
+    expect(canPointAt(look)).toBe(true);
+    expect(MILKY_WAY_PATCH.source).toMatch(/published model/);
+  });
+});
+
+describe('our own black hole', () => {
+  it('can be looked at from anywhere, in its measured direction', () => {
+    const l = JSON.parse(readFileSync(file, 'utf8')).landmarks.find((x: { id: string }) => x.id === 'sgra');
+    const pc = Math.hypot(...(l.pos as Vec3));
+    expect(l.star).toBeNull();
+    expect(pc).toBeCloseTo(8178, 0);
+    expect((Math.atan2(l.pos[1], l.pos[0]) * 180) / Math.PI + 360).toBeCloseTo(266.417, 2);
+    expect((Math.asin(l.pos[2] / pc) * 180) / Math.PI).toBeCloseTo(-29.008, 2);
+    expect(l.note).toContain('about 26,700 light-years from Earth');
+  });
 });

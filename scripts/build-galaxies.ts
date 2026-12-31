@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { DataUtils } from 'three';
 import { encodeAway, encodeGlow, simulatedShare } from '../src/away.ts';
-import type { Away, AwaySet } from '../src/away.ts';
+import type { Away } from '../src/away.ts';
 import { decodeBlock } from '../src/blocks.ts';
 import { decode } from '../src/catalogue.ts';
 import type { Dust } from '../src/dust.ts';
@@ -12,14 +12,11 @@ import { starAt } from '../src/explore.ts';
 import type { Vec3 } from '../src/observer.ts';
 import { computeSky } from '../src/sky.ts';
 import { buildSky } from './away-sky.ts';
-import { CELL_LEVEL, lightOf, recordedAround } from './fetch-galaxies.ts';
-import type { Cell } from './fetch-galaxies.ts';
+import { lightOf, recordedAround } from './fetch-galaxies.ts';
 import { GALAXIES, PLACES } from './galaxies.ts';
-import type { GalaxyShape } from './galaxies.ts';
-import { cloudLamps, lampMap, portraitFrom } from './galaxy-glow.ts';
+import { cloudVeil, discVeil, portraitFrom, veilMap, without } from './galaxy-glow.ts';
 import { towards } from './galaxy-maths.ts';
-import { nestPixel } from './healpix.ts';
-import { magOf, mixNearSun } from './star-mix.ts';
+import { mixNearSun } from './star-mix.ts';
 import type { Mix } from './star-mix.ts';
 
 const DATA = join(import.meta.dirname, '../public/data');
@@ -44,28 +41,6 @@ async function ourMix(): Promise<Mix> {
   return mixNearSun([named, ...blocks.flat()]);
 }
 
-/** How much more light there is than in stars Gaia can see, which are brighter than about 1.5. */
-function unseen(mix: Mix): number {
-  const light = Array.from(mix.density, (n, b) => n * 10 ** (-0.4 * magOf(b)));
-  const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
-  return sum(light) / sum(light.filter((_, b) => magOf(b) < 1.5));
-}
-
-/** Takes the stars drawn one by one out of the light of their cells. */
-function without(cells: Cell[], set: AwaySet, g: GalaxyShape): Cell[] {
-  const drawn = new Map<number, number>();
-  for (let i = 0; i < set.count; i++) {
-    if (set.simulated[i]) continue;
-    const pc = Math.hypot(set.x[i], set.y[i], set.z[i]);
-    const cell = nestPixel(2 ** CELL_LEVEL, (Math.atan2(set.y[i], set.x[i]) + 2 * Math.PI) % (2 * Math.PI), Math.asin(set.z[i] / pc));
-    drawn.set(cell, (drawn.get(cell) ?? 0) + 10 ** (-0.4 * (set.absMag[i] + 5 * Math.log10(pc / 10) + g.dimming)));
-  }
-  return cells.flatMap((c) => {
-    const left = 10 ** (-0.4 * c.v) - (drawn.get(c.cell) ?? 0);
-    return left > 0 ? [{ ...c, v: -2.5 * Math.log10(left) }] : [];
-  });
-}
-
 const half = (a: Float32Array) => Uint16Array.from(a, (v) => DataUtils.toHalfFloat(Math.min(65_000, v)));
 
 const mix = await ourMix();
@@ -75,7 +50,7 @@ const index: Away = { galaxies: [], places: [] };
 for (const g of GALAXIES) {
   const mine = PLACES.filter((p) => p.galaxy === g.id);
   if (!mine.length) continue;
-  const cells = await lightOf(g);
+  const veil = g.profile ? discVeil(g) : cloudVeil(g, await lightOf(g));
   let kept = 0;
   for (const p of mine) {
     const set = buildSky(g, p, await recordedAround(p), mix);
@@ -89,7 +64,7 @@ for (const g of GALAXIES) {
     }
     kept++;
     const at = star.pos as Vec3;
-    const glow = lampMap(cloudLamps(g, without(cells, set, g), at, unseen(mix)), at);
+    const glow = veilMap(g, without(g, veil, set), at);
     const portrait = portraitFrom(at);
     await writeFile(join(OUT, `${p.id}.bin`), Buffer.from(encodeAway(set)));
     await writeFile(join(OUT, `${p.id}.glow.bin`), gzipSync(Buffer.from(encodeGlow({ glow: half(glow), portrait: { ...portrait, light: half(portrait.light) } })), { level: 9 }));

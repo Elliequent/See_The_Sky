@@ -24,9 +24,25 @@ export interface Patch {
   /** True brightness, where a star of absolute magnitude 0 gives 1. */
   light: number;
   source: string;
+  /** Drawn as a picture of its own, not as a soft patch. */
+  pictured?: boolean;
 }
 
-export type Group = 'clusters' | 'nebulae' | 'stars' | 'wonders';
+/** Our own galaxy, as seen from others. */
+export const MILKY_WAY_PATCH: Patch = {
+  id: 'milky-way', name: 'The Milky Way', kind: 'galaxy', what: 'Our own galaxy. The Sun is in there, too faint to see',
+  // Its middle, 8,178 parsecs away (GRAVITY Collaboration, 2019).
+  pos: [-447, -7138.1, -3965.7], long: 15_000, wide: 15_000, tilt: 0, light: 10 ** (0.4 * 20.7), pictured: true,
+  source: 'Drawn from a published model of its shape, because nobody has seen it from outside. Its arms are the least certain part.',
+};
+
+/** What can be seen from our galaxy, or from another, which has only its own stars and glow. */
+export function patchesFrom(all: Patch[], galaxy: string | null): Patch[] {
+  if (galaxy === null) return all;
+  return [...all.filter((p) => p.kind === 'galaxy' && p.name !== galaxy), MILKY_WAY_PATCH];
+}
+
+export type Group = 'clusters' | 'nebulae' | 'stars' | 'wonders' | 'galaxies';
 
 export interface Landmark {
   id: string;
@@ -38,7 +54,8 @@ export interface Landmark {
   note: string;
   /** What to look at, or null if you are standing on it. */
   pos: Vec3 | null;
-  star: Star;
+  /** Where you stand, or null to look from wherever you are in our galaxy. */
+  star: Star | null;
   /** Parsecs from the star to the landmark. */
   off: number;
   /** The patch it belongs to, if it can be drawn. */
@@ -92,6 +109,8 @@ export interface PatchLook {
   /** Brightness in the middle, in the units of the glow. */
   strength: number;
   tint: Vec3;
+  /** Already drawn some other way, but still something to click on. */
+  pictured?: boolean;
 }
 
 export function lookOf(p: Patch, place: Vec3, dust: Dust): PatchLook {
@@ -123,5 +142,5 @@ export function lookOf(p: Patch, place: Vec3, dust: Dust): PatchLook {
   const hidden = p.long / pc < SMALLEST && light < 10 ** (-0.4 * FAINTEST);
   const [r, g, b] = TINTS[p.kind];
   const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  return { dir, axis, long, wide, strength: hidden ? 0 : (light * 1e4) / area, tint: [r / l, g / l, b / l] };
+  return { dir, axis, long, wide, strength: hidden ? 0 : (light * 1e4) / area, tint: [r / l, g / l, b / l], ...(p.pictured && { pictured: true }) };
 }

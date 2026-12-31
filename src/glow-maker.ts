@@ -52,6 +52,12 @@ export class GlowMaker {
     });
   }
 
+  /** Drops whatever is being worked on, because the place has a glow of its own. */
+  forget(): void {
+    this.latest++;
+    if (this.busy) this.stop();
+  }
+
   private start(boxes: ArrayBuffer): Worker {
     const worker = new Worker(new URL('./glow-worker.ts', import.meta.url), { type: 'module' });
     // Names are of no use here, and copying them is slow.

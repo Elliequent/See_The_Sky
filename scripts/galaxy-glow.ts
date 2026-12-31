@@ -4,7 +4,7 @@ import { cross, dot, normalise } from '../src/observer.ts';
 import type { Vec3 } from '../src/observer.ts';
 import type { Cell } from './fetch-galaxies.ts';
 import type { GalaxyShape } from './galaxies.ts';
-import { depthOf, seeded, towards } from './galaxy-maths.ts';
+import { across, poleOf, seeded, towards } from './galaxy-maths.ts';
 
 /** A point of light standing for many stars. */
 export interface Lamp {
@@ -13,24 +13,6 @@ export interface Lamp {
   /** Where a star of absolute magnitude 0 gives 1. */
   light: number;
   colourIndex: number;
-}
-
-/** Parsecs. A lamp stands for stars spread around it, so being right beside one means little. */
-const SOFTEST = 40;
-
-/** The light of all the lamps as seen from a place, in the units and layout of glowMap. */
-export function lampMap(lamps: Lamp[], place: Vec3): Float32Array {
-  const sum = new Float32Array(3 * MAP_WIDTH * MAP_HEIGHT);
-  for (const { pos, light, colourIndex } of lamps) {
-    const g = toGalactic([pos[0] - place[0], pos[1] - place[1], pos[2] - place[2]]);
-    const pc = Math.hypot(...g);
-    if (pc === 0) continue;
-    const column = Math.floor((Math.atan2(g[1], g[0]) / (2 * Math.PI) + 1) * MAP_WIDTH) % MAP_WIDTH;
-    const row = Math.min(MAP_HEIGHT - 1, Math.floor((0.5 - Math.asin(Math.max(-1, Math.min(1, g[2] / pc))) / Math.PI) * MAP_HEIGHT));
-    const amount = light * (10 / Math.max(pc, SOFTEST)) ** 2 * 1e4;
-    tintOf(colourIndex).forEach((t, k) => (sum[3 * (row * MAP_WIDTH + column) + k] += amount * t));
-  }
-  return spread(sum);
 }
 
 /**
@@ -187,27 +169,156 @@ function soften(from: Float32Array, step: number): Float32Array {
   return to;
 }
 
-/**
- * A Magellanic Cloud's own light, from what Gaia recorded. The light of each cell is shared among lamps scattered over it
- * at the depths its stars would have. Cells near the place get many more, because they fill much of its sky.
- */
-export function cloudLamps(g: GalaxyShape, cells: Cell[], place: Vec3, brighter: number): Lamp[] {
-  const random = seeded(`${g.id} glow`);
-  /** Half the width of a cell, in radians. */
-  const wide = 0.115 * (Math.PI / 180);
-  return cells.flatMap(({ dir, v, colourIndex }) => {
-    const middle = dir.map((x) => x * g.distance) as Vec3;
-    const near = Math.hypot(middle[0] - place[0], middle[1] - place[1], middle[2] - place[2]) < 1500;
-    const count = near ? 1500 : 60;
-    // From brightness seen on Earth to true brightness.
-    const light = (brighter * 10 ** (-0.4 * (v - g.dimming - 5 * Math.log10(g.distance / 10)))) / count;
-    const east = normalise(cross([0, 0, 1], dir));
-    const north = cross(dir, east);
-    return Array.from({ length: count }, (): Lamp => {
-      const [a, b] = [(2 * random() - 1) * wide, (2 * random() - 1) * wide];
-      const d = normalise(dir.map((x, k) => x + east[k] * a + north[k] * b) as Vec3);
-      const pc = depthOf(g, (Math.atan2(d[1], d[0]) * 180) / Math.PI, (Math.asin(d[2]) * 180) / Math.PI, random);
-      return { pos: d.map((x) => x * pc) as Vec3, light, colourIndex };
-    });
+/** A galaxy's own light, smoothed out and laid flat as seen from the Sun. A square with the galaxy in the middle. */
+export interface Veil {
+  /** Points along each side, and parsecs between them. */
+  side: number;
+  step: number;
+  /** Red, green and blue true brightness at each point, for each square parsec. */
+  light: Float64Array;
+}
+
+const luminance = (a: ArrayLike<number>, i: number) => 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2];
+
+/** Which way things lie as seen from the Sun: towards the galaxy's middle, east, and north. */
+function axesOf(g: GalaxyShape): [Vec3, Vec3, Vec3] {
+  const middle = towards(g.ra, g.dec);
+  return [middle, across(middle, 90), across(middle, 0)];
+}
+
+/** Adds light to a veil as a soft spot (its size in parsecs). */
+function dab(v: Veil, x: number, y: number, size: number, light: number[]) {
+  const middle = (v.side - 1) / 2;
+  const [cx, cy, reach] = [x / v.step + middle, y / v.step + middle, Math.ceil((3 * size) / v.step)];
+  const spot: [number, number][] = [];
+  for (let j = Math.round(cy) - reach; j <= Math.round(cy) + reach; j++) {
+    for (let i = Math.round(cx) - reach; i <= Math.round(cx) + reach; i++) {
+      if (i < 0 || j < 0 || i >= v.side || j >= v.side) continue;
+      spot.push([3 * (j * v.side + i), Math.exp(-((i - cx) ** 2 + (j - cy) ** 2) / (2 * (size / v.step) ** 2))]);
+    }
+  }
+  const all = spot.reduce((n, [, w]) => n + w, 0) * v.step ** 2;
+  for (const [at, w] of spot) for (let k = 0; k < 3; k++) v.light[at + k] += (light[k] * w) / all;
+}
+
+/** All the light of a galaxy, from its published brightness. */
+export const lightOfWhole = (g: GalaxyShape) => 10 ** (-0.4 * (g.seen.v - g.dimming - 5 * Math.log10(g.distance / 10)));
+
+/** How wide a spot stands for one cell of Gaia's light, in parsecs. */
+const CELL_SPOT = 170;
+
+/** A Magellanic Cloud's light: the pattern is what Gaia recorded, and the total brightness and colour are as published. */
+export function cloudVeil(g: GalaxyShape, cells: Cell[]): Veil {
+  const v: Veil = { side: 281, step: 45, light: new Float64Array(3 * 281 * 281) };
+  const flux = cells.map((c) => {
+    const visual = 10 ** (-0.4 * c.v);
+    return { dir: c.dir, visual: visual > 0 ? visual : 0, blue: visual > 0 ? visual * 10 ** (-0.4 * (Number.isNaN(c.colourIndex) ? 0.6 : c.colourIndex)) : 0 };
   });
+  // What is left at the faintest edge is stars of our own galaxy, which are spread over all of it.
+  const faint = [...flux].sort((x, y) => x.visual - y.visual).slice(Math.floor(flux.length * 0.05), Math.floor(flux.length * 0.15));
+  const [visual0, blue0] = [faint.reduce((n, c) => n + c.visual, 0) / faint.length, faint.reduce((n, c) => n + c.blue, 0) / faint.length];
+  const own = flux.flatMap((c) => (c.visual > visual0 ? [{ dir: c.dir, visual: c.visual - visual0, blue: Math.max(0.2 * c.visual, c.blue - blue0) }] : []));
+  const total = own.reduce((n, c) => n + c.visual, 0);
+  const shift = g.seen.bv + 2.5 * Math.log10(own.reduce((n, c) => n + c.blue, 0) / total);
+  const [middle, east, north] = axesOf(g);
+  for (const c of own) {
+    const ahead = dot(c.dir, middle);
+    const light = (lightOfWhole(g) * c.visual) / total;
+    dab(v, (g.distance * dot(c.dir, east)) / ahead, (g.distance * dot(c.dir, north)) / ahead, CELL_SPOT, tintOf(-2.5 * Math.log10(c.blue / c.visual) + shift).map((t) => t * light));
+  }
+  return v;
+}
+
+/** The light of a galaxy whose stars were only recorded in places, from its published profile: smooth, without arms. */
+export function discVeil(g: GalaxyShape): Veil {
+  const { length, bulge } = g.profile!;
+  const v: Veil = { side: 401, step: length / 40, light: new Float64Array(3 * 401 * 401) };
+  const pole = poleOf(g);
+  const [middle, east, north] = axesOf(g);
+  const flat = Math.abs(dot(middle, pole));
+  const brightness = (r: number) => {
+    const disc = Math.exp(-r / length);
+    // Sérsic's profile, with the usual approximation for its constant.
+    const b = bulge && 2 * bulge.index - 1 / 3;
+    return [disc, bulge ? Math.exp(-b! * ((r / bulge.radius) ** (1 / bulge.index) - 1)) : 0];
+  };
+  const at: { i: number; parts: number[] }[] = [];
+  const sums = [0, 0];
+  for (let i = 0; i < v.side ** 2; i++) {
+    const [x, y] = [((i % v.side) - 200) * v.step, (Math.floor(i / v.side) - 200) * v.step];
+    // Where that line of sight meets the disc.
+    const across = east.map((e, k) => e * x + north[k] * y) as Vec3;
+    const depth = -dot(across, pole) / dot(middle, pole);
+    const parts = brightness(Math.hypot(...across.map((c, k) => c + middle[k] * depth)));
+    parts.forEach((p, k) => (sums[k] += p));
+    at.push({ i, parts });
+  }
+  const shares = [1 - (bulge?.share ?? 0), bulge?.share ?? 0];
+  const tint = tintOf(g.seen.bv);
+  for (const { i, parts } of at) {
+    const light = parts.reduce((n, p, k) => n + (sums[k] ? (shares[k] * p) / sums[k] : 0), 0) * lightOfWhole(g) / v.step ** 2;
+    for (let k = 0; k < 3; k++) v.light[3 * i + k] = light * tint[k];
+  }
+  if (!(flat > 0.1)) throw new Error(`${g.name} is too nearly edge-on to draw like this`);
+  return v;
+}
+
+/** Takes out the stars that are drawn one by one, so that no light is counted twice. */
+export function without(g: GalaxyShape, v: Veil, stars: { count: number; x: Float64Array; y: Float64Array; z: Float64Array; absMag: Float32Array }): Veil {
+  const drawn: Veil = { ...v, light: new Float64Array(v.light.length) };
+  const [middle, east, north] = axesOf(g);
+  for (let i = 0; i < stars.count; i++) {
+    const p: Vec3 = [stars.x[i], stars.y[i], stars.z[i]];
+    const scale = g.distance / dot(p, middle);
+    const light = 10 ** (-0.4 * stars.absMag[i]);
+    dab(drawn, dot(p, east) * scale, dot(p, north) * scale, CELL_SPOT, [light, light, light]);
+  }
+  const light = v.light.slice();
+  for (let i = 0; i < light.length; i += 3) {
+    const all = luminance(v.light, i);
+    const left = all > 0 ? Math.max(0, 1 - drawn.light[i] / all) : 0;
+    for (let k = 0; k < 3; k++) light[i + k] *= left;
+  }
+  return { ...v, light };
+}
+
+/** The light of a galaxy from a place inside it, in the units and layout of glowMap: added up along every line of sight. */
+export function veilMap(g: GalaxyShape, v: Veil, place: Vec3): Float32Array {
+  const sum = new Float32Array(3 * MAP_WIDTH * MAP_HEIGHT);
+  const [middle, east, north] = axesOf(g);
+  const pole = poleOf(g);
+  const centre = middle.map((m) => m * g.distance) as Vec3;
+  const half = (v.side - 1) / 2;
+  const STRIDE = 0.08;
+  for (let row = 0; row < MAP_HEIGHT; row++) {
+    const lat = Math.PI / 2 - ((row + 0.5) / MAP_HEIGHT) * Math.PI;
+    const area = Math.cos(lat) * (Math.PI / MAP_HEIGHT) * ((2 * Math.PI) / MAP_WIDTH);
+    for (let column = 0; column < MAP_WIDTH; column++) {
+      const lon = ((column + 0.5) / MAP_WIDTH) * 2 * Math.PI;
+      const d = fromGalactic([Math.cos(lat) * Math.cos(lon), Math.cos(lat) * Math.sin(lon), Math.sin(lat)]);
+      const at = 3 * (row * MAP_WIDTH + column);
+      const start = place.map((p, k) => p - centre[k]) as Vec3;
+      // Everything needed along the line is a straight-line sum, so work out the start and the slope of each.
+      const [x0, y0, z0, h0] = [dot(start, east), dot(start, north), dot(start, middle), dot(start, pole)];
+      const [x1, y1, z1, h1] = [dot(d, east), dot(d, north), dot(d, middle), dot(d, pole)];
+      for (let s = 3; s < 2 * half * v.step; s *= 1 + STRIDE) {
+        const scale = g.distance / (g.distance + z0 + s * z1);
+        const x = (x0 + s * x1) * scale / v.step + half;
+        const y = (y0 + s * y1) * scale / v.step + half;
+        if (!(x >= 0 && y >= 0 && x < v.side - 1 && y < v.side - 1)) continue;
+        const [i, j] = [Math.floor(x), Math.floor(y)];
+        const [fx, fy] = [x - i, y - j];
+        // Light thins out above and below the disc. It was measured along our line of sight, which crosses the disc aslant.
+        const thin = (Math.abs(dot(middle, pole)) / (2 * g.thickness)) * Math.exp(-Math.abs(h0 + s * h1) / g.thickness);
+        // Light falls with distance squared, but the volume seen grows as fast, so only the length of each stride counts.
+        const weight = thin * s * STRIDE * area * 100 * 1e4;
+        const from = 3 * (j * v.side + i);
+        for (let k = 0; k < 3; k++) {
+          const [a, b, c, e] = [v.light[from + k], v.light[from + 3 + k], v.light[from + 3 * v.side + k], v.light[from + 3 * v.side + 3 + k]];
+          sum[at + k] += weight * ((a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + e * fx) * fy);
+        }
+      }
+    }
+  }
+  return spread(sum);
 }

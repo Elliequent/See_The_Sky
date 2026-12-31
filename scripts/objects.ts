@@ -83,8 +83,8 @@ export interface LandmarkEntry {
   text: string;
   /** On arrival. */
   note: string;
-  /** A name, or a Gaia DR4 number. */
-  star: string;
+  /** A name, or a Gaia DR4 number, or null to look from wherever you are. */
+  star: string | null;
   /**
    * What to look at. An object from the list above, a place (right ascension, declination, parsecs), a Gaia star,
    * the way the map runs out, or nothing if you are standing on it or in the middle of it.
@@ -159,6 +159,9 @@ export const LANDMARKS: LandmarkEntry[] = [
   { id: 'bh1', group: 'wonders', name: 'Gaia BH1', star: 'Gaia DR4 4373653746860657152', at: { star: 'Gaia DR4 4373465352415301632' },
     text: 'The nearest known black hole. It gives off no light, so you won’t see it.',
     note: "This star circles a black hole. You can't see the hole itself, because it gives off no light." },
+  { id: 'sgra', group: 'wonders', name: "Our galaxy's black hole", star: null, at: { place: [266.41684, -29.00781, 8178], from: 'GRAVITY Collaboration (2019)' },
+    text: 'Four million times as heavy as the Sun. Look towards it from wherever you are.',
+    note: 'The giant black hole at the centre of our galaxy is this way, about 26,700 light-years from Earth. It is too far away to see, and gives off no light.' },
   { id: 'edge', group: 'wonders', name: 'Edge of the map', star: '26 Cephei', at: 'edge',
     text: 'As far as our measurements reach. Beyond here we don’t guess.',
     note: 'The map runs out this way. Darkness here may be missing data, not empty space.' },

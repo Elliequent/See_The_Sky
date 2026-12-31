@@ -1,3 +1,4 @@
+import type { AwayGlow } from './away.ts';
 import {
   AdditiveBlending, BackSide, BufferAttribute, BufferGeometry, Color, Mesh, PerspectiveCamera, Points, Scene,
   ShaderMaterial, SphereGeometry, Vector3, WebGLRenderer,
@@ -127,8 +128,8 @@ export class SkyRenderer {
   }
 
   /** The glow for this place, or null to take the old one away. */
-  setGlow(map: Float32Array | null): void {
-    this.soft.setGlow(map, performance.now());
+  setGlow(glow: Float32Array | AwayGlow | null): void {
+    this.soft.setGlow(glow, performance.now());
     this.draw();
   }
 

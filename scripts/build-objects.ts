@@ -30,7 +30,7 @@ function direction(ra: number, dec: number, pc: number): Vec3 {
 // Stars that are known only by number: find where each one is filed.
 const wanted = new Set<bigint>();
 for (const l of LANDMARKS) {
-  for (const s of [l.star, l.at && typeof l.at === 'object' && 'star' in l.at ? l.at.star : '']) {
+  for (const s of [l.star ?? '', l.at && typeof l.at === 'object' && 'star' in l.at ? l.at.star : '']) {
     const number = GAIA.exec(s)?.[1];
     if (number) wanted.add(BigInt(number));
   }
@@ -104,13 +104,14 @@ const patches = OBJECTS.map((o): Patch => {
 });
 
 const landmarks = LANDMARKS.map(({ at, star: starName, ...l }): Landmark => {
-  const star = find(starName);
-  const allowed = canVisit(star);
+  const star = starName === null ? null : find(starName);
+  const allowed = star === null || canVisit(star);
   if (allowed !== true) throw new Error(`${l.name}: ${starName} can't be visited (${allowed})`);
   let pos: Vec3 | null = null;
   let patch: string | null = null;
-  let source = star.name === null ? 'Gaia DR4 catalogue.' : 'HYG, Hipparcos and Gaia catalogues.';
+  let source = star?.name === null ? 'Gaia DR4 catalogue.' : 'HYG, Hipparcos and Gaia catalogues.';
   if (at === 'edge') {
+    if (!star) throw new Error(`${l.name} needs a star to look out from`);
     // Any point further out in the same direction shows which way the map ends.
     pos = star.pos.map((v) => v * 1.3) as Vec3;
   } else if (at && 'object' in at) {
@@ -123,11 +124,11 @@ const landmarks = LANDMARKS.map(({ at, star: starName, ...l }): Landmark => {
   } else if (at) {
     pos = find(at.star).pos;
   }
-  const off = pos ? Math.hypot(pos[0] - star.pos[0], pos[1] - star.pos[1], pos[2] - star.pos[2]) : 0;
+  const off = pos && star ? Math.hypot(pos[0] - star.pos[0], pos[1] - star.pos[1], pos[2] - star.pos[2]) : 0;
   return { ...l, pos, star, off, patch, source };
 });
 
 const objects: Objects = { patches, landmarks };
 await writeFile(join(DATA, 'objects.json'), JSON.stringify(objects));
 console.log(`Objects: ${patches.length} (${patches.filter((p) => p.kind !== 'galaxy').length} nebulae), ${landmarks.length} landmarks`);
-for (const l of landmarks) if (l.pos) console.log(`  ${l.name}: ${(l.off * 3.26156).toFixed(1)} light-years from ${l.star.name ?? 'an unnamed star'}`);
+for (const l of landmarks) if (l.pos && l.star) console.log(`  ${l.name}: ${(l.off * 3.26156).toFixed(1)} light-years from ${l.star.name ?? 'an unnamed star'}`);

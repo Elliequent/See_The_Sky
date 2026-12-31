@@ -72,7 +72,7 @@ body.places-open #sky { opacity: 0.22; }
 body.places-open :is(.where, #details, #marker, #edge, #more) { visibility: hidden; }
 #menu {
   position: fixed; inset: 0; z-index: 1; width: auto; height: auto; max-width: none; max-height: none; border: 0; background: none; color: var(--ink);
-  grid-template: minmax(0, 1fr) / 340px minmax(0, 1fr); gap: 20px; padding: 20px var(--gap) 100px; overflow: hidden; outline: none;
+  grid-template: minmax(0, 1fr) / 400px minmax(0, 1fr); gap: 20px; padding: 20px var(--gap) 100px; overflow: hidden; outline: none;
 }
 #menu[open] { display: grid; }
 #menu button { text-align: left; }
@@ -81,8 +81,8 @@ body.places-open :is(.where, #details, #marker, #edge, #more) { visibility: hidd
 .waiting { grid-column: 1 / -1; place-self: center; display: grid; justify-items: center; gap: 12px; font-size: 18px; text-align: center; }
 #menu .again { min-height: 44px; padding: 0 20px; border-radius: 22px; font-size: 16px; font-weight: 600; background: var(--star); color: var(--on-star); }
 .side { display: flex; flex-direction: column; max-height: 100%; padding-top: 34px; align-self: start; }
-.groups { flex: none; display: flex; gap: 5px; margin-bottom: 10px; }
-.groups button { flex: none; min-height: 40px; padding: 0 12px; border-radius: 20px; font-size: 15px; font-weight: 600; background: var(--dock); }
+.groups { flex: none; display: flex; gap: 4px; margin-bottom: 10px; }
+.groups button { flex: none; min-height: 40px; padding: 0 9px; border-radius: 20px; font-size: 15px; font-weight: 600; background: var(--dock); }
 .groups button[aria-pressed="true"] { background: var(--ink); color: var(--on-star); }
 .groups button:focus-visible, .list button:focus-visible { outline-offset: -3px; }
 .groups button[aria-pressed="true"]:focus-visible { outline-color: var(--on-star); }
@@ -92,10 +92,10 @@ body.places-open :is(.where, #details, #marker, #edge, #more) { visibility: hidd
 .list span { grid-column: 1 / -1; display: none; font-size: 14px; color: var(--quiet); }
 .list button.lit { background: rgb(255 255 255 / 0.1); }
 .list button.lit b { color: var(--tint); }
-.list button:is(.lit, :disabled) span { display: block; }
+.list button.lit span { display: block; }
 .list i { grid-column: 1 / -1; display: none; height: 104px; margin: 8px 0 4px; border-radius: 10px; background: #000 center 38% / cover; }
 .list button.lit i { display: block; }
-.list button:disabled { cursor: default; color: var(--quiet); }
+.list .waiting { padding: 20px 14px; font-size: 16px; }
 .map { position: relative; container-type: size; }
 .disc { position: absolute; top: 50%; left: 50%; translate: -50% -50%; width: min(100cqw, 100cqh); aspect-ratio: 1; }
 .disc canvas { display: block; width: 100%; height: 100%; }
@@ -132,6 +132,7 @@ body.places-open :is(.where, #details, #marker, #edge, #more) { visibility: hidd
 /* Always visible: how much of this sky is real. */
 #truth { position: fixed; top: var(--gap); right: var(--gap); max-width: 310px; text-align: right; font-size: 14px; color: var(--ink); text-shadow: 0 0 8px #000, 0 0 4px #000, 0 0 2px #000; pointer-events: none; }
 #simulated { font-size: 16px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+#rest { font-size: 15px; }
 #status { text-wrap: balance; }
 #more { pointer-events: auto; }
 summary { cursor: pointer; text-decoration: underline; text-underline-offset: 3px; list-style: none; padding: 4px 0; }
@@ -180,7 +181,11 @@ summary::-webkit-details-marker { display: none; }
   #details { width: 270px; }
   #details h2 { font-size: 21px; }
 }
-@media (max-width: 380px) { .tools button { padding: 0 5px; font-size: 14px; } }
+@media (max-width: 440px) { .groups button { padding: 0 6px; font-size: 14px; } }
+@media (max-width: 380px) {
+  .tools button { padding: 0 5px; font-size: 14px; }
+  .groups button { padding: 0 4px; font-size: 13px; }
+}
 @media (max-height: 520px) {
   h1 { font-size: 30px; }
   .where { bottom: 88px; }
@@ -196,6 +201,7 @@ summary::-webkit-details-marker { display: none; }
   #menu { grid-template: minmax(0, 1fr) / minmax(0, 1.2fr) minmax(0, 1fr); gap: 12px; padding: 40px var(--gap) 78px; }
   .side { padding-top: 0; }
   .map { order: 0; }
+  .groups button { padding: 0 5px; font-size: 13px; }
   /* Every line says it all, so none changes size and slips away from the pointer. */
   .list button i, .list button.lit i { display: none; }
   .list button span { display: block; }
@@ -205,4 +211,8 @@ summary::-webkit-details-marker { display: none; }
   #details { width: min(270px, 48vw); }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
-@media (max-height: 520px) and (min-width: 521px) and (max-width: 640px) { .find svg { display: none; } }
+@media (max-height: 520px) and (min-width: 521px) and (max-width: 640px) {
+  .find svg { display: none; }
+  .groups { gap: 2px; }
+  .groups button { padding: 0 3px; }
+}
