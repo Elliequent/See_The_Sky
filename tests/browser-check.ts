@@ -594,7 +594,13 @@ async function places() {
       for (const l of names) {
         const line = page.locator(`.list [data-go="${l.id}"]`);
         await line.hover();
-        assert.ok(within((await line.boundingBox())!, size), `${l.id} should be on screen: ${when}`);
+        // Pointing at a line opens it, and the list may still be scrolling to make room.
+        let seen = false;
+        for (let n = 0; n < 20 && !seen; n++) {
+          if (n) await page.waitForTimeout(50);
+          seen = within((await line.boundingBox())!, size);
+        }
+        assert.ok(seen, `${l.id} should be on screen: ${when}`);
         if (size.width > 1000 && l !== names[0]) continue;
         const pin = await page.locator(`.pin[data-go="${l.id}"] span`).boundingBox();
         assert.ok(pin && within(pin, size), `the name ${l.id} should show on the map: ${when}`);
