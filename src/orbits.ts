@@ -19,6 +19,8 @@ export interface Orbit {
   hot: boolean;
 }
 
+/** Earth-Sun distances in a parsec. */
+export const AU_PER_PC = 206_265;
 const DEG = Math.PI / 180;
 
 /** Where a star is on its orbit, from the black hole, in Earth-Sun distances: east, north and away from us. */

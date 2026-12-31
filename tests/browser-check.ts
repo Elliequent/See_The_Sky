@@ -1010,7 +1010,7 @@ async function places() {
 
 /** On a computer four times slower, the sky can still be moved while the glow is being worked out. */
 async function slowComputer() {
-  const { page } = await open();
+  const { page } = await open(undefined, undefined, undefined, 'reduce');
   await ready(page);
   await glowing(page);
   const tools = await page.context().newCDPSession(page);

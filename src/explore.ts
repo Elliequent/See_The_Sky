@@ -5,11 +5,11 @@ import { dimming } from './dust.ts';
 import type { Dust } from './dust.ts';
 import type { Patch } from './objects.ts';
 import type { Vec3 } from './observer.ts';
+import { AU_PER_PC } from './orbits.ts';
 import { MAG_LIMIT, apparentMag, isSun } from './sky.ts';
 import type { Sky } from './sky.ts';
 
 export const LY_PER_PC = 3.26156;
-const AU_PER_PC = 206_265;
 const EDGE_PC = 1000;
 /** From here on, the end of the data is close enough to show in the sky. */
 const EDGE_ZONE_PC = 750;
@@ -45,7 +45,7 @@ export function starAt(set: StarSet, row: number): Star {
     ...(away && { away }),
     source: set.id,
     row,
-    name: set.names?.[row].name ?? null,
+    name: set.names?.[row]?.name ?? null,
     pos: [set.x[row], set.y[row], set.z[row]],
     hasDistance: !set.flags || (set.flags[row] & NO_DISTANCE) === 0,
     absMag: set.absMag[row],
