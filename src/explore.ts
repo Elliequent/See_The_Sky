@@ -1,15 +1,16 @@
 import { originOf, shareText, simulatedShare } from './away.ts';
 import { NO_DISTANCE } from './catalogue.ts';
 import type { Catalogue, StarRef, StarSet } from './catalogue.ts';
+import { CORE } from './core-sky.ts';
 import { dimming } from './dust.ts';
 import type { Dust } from './dust.ts';
 import type { Patch } from './objects.ts';
 import type { Vec3 } from './observer.ts';
+import { AU_PER_PC } from './orbits.ts';
 import { MAG_LIMIT, apparentMag, isSun } from './sky.ts';
 import type { Sky } from './sky.ts';
 
 export const LY_PER_PC = 3.26156;
-const AU_PER_PC = 206_265;
 const EDGE_PC = 1000;
 /** From here on, the end of the data is close enough to show in the sky. */
 const EDGE_ZONE_PC = 750;
@@ -39,13 +40,16 @@ export interface Star extends StarRef {
 
 export const isAway = (s: Star) => s.away !== undefined;
 
+/** Beside our galaxy's black hole, where nearly every star is simulated. */
+export const isCore = (s: Star) => s.source === CORE;
+
 export function starAt(set: StarSet, row: number): Star {
   const away = originOf(set, row);
   return {
     ...(away && { away }),
     source: set.id,
     row,
-    name: set.names?.[row].name ?? null,
+    name: set.names?.[row]?.name ?? null,
     pos: [set.x[row], set.y[row], set.z[row]],
     hasDistance: !set.flags || (set.flags[row] & NO_DISTANCE) === 0,
     absMag: set.absMag[row],
@@ -128,7 +132,19 @@ export type GlowState = 'working' | 'shown' | 'failed';
 
 export function statusText(host: Star, sky: Sky, glow: GlowState, objectsLoaded: boolean): { status: string; simulated: string; rest: string | null; notes: string[] } {
   const { headline: simulated, rest } = shareText(simulatedShare(sky), isAway(host));
-  const complete = (status: string) => (objectsLoaded ? status : `${status} Nebulae and galaxies could not be loaded.`);
+  const complete = (status: string) => `${status} The ground is imagined.${objectsLoaded ? '' : ' Nebulae and galaxies could not be loaded.'}`;
+  if (isCore(host)) {
+    return {
+      status: 'Mostly simulated sky. The ground is imagined.', simulated,
+      rest: 'Only the brightest 40 or so close to the black hole are real.',
+      notes: [
+        'How crowded the stars are is measured. Which star is where is simulated, except for those whose orbits are known.',
+        'The glow stands for the simulated light of stars too faint to draw one by one.',
+        'The ring of gas is real, but it shines mostly in radio waves, so your eyes would not see it like this.',
+        'You see the sky as it was in early 2023, when S301 was closest to the black hole.',
+      ],
+    };
+  }
   if (isAway(host)) {
     const drawn = !/^away\/[ls]mc-/.test(host.source);
     return {
@@ -187,7 +203,7 @@ function uncertainty(s: Star): string {
 }
 
 function sourceText(host: Star, s: Star): string {
-  if (s.away) return s.away.simulated ? 'Simulated star' : 'Real star, estimated depth';
+  if (s.away) return s.away.simulated ? 'Simulated star' : isCore(s) ? 'Real star, on a measured orbit' : 'Real star, estimated depth';
   const source = s.name === null ? 'Gaia DR4 catalogue' : 'HYG, Hipparcos and Gaia catalogues';
   if (!s.hasDistance) return `Direction and brightness measured, distance unknown (${source}).`;
   if (isSun(s)) return `Position and brightness measured (${source}).`;

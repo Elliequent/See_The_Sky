@@ -28,7 +28,7 @@ type Side = 'right' | 'left' | 'top' | 'bottom';
 const SIDES: Side[] = ['right', 'left', 'bottom', 'top'];
 /** The best side for each name on the map. Names not listed go on the right. */
 const SIDE: Record<string, Side> = {
-  sun: 'left', trappist: 'top', peg51: 'left', polaris: 'left', pleiades: 'left', taurus: 'left', bh1: 'left', ring: 'bottom', smc: 'left', sgra: 'left',
+  sun: 'left', trappist: 'top', peg51: 'left', polaris: 'left', pleiades: 'left', taurus: 'left', bh1: 'left', ring: 'bottom', smc: 'left', sgra: 'left', core: 'right',
 };
 
 /**
@@ -41,6 +41,12 @@ export function mapPoint(p: Vec3): { x: number; y: number } {
   if (away === 0) return { x: 0, y: 0 };
   const r = Math.min(1, Math.sqrt(away / REACH)) / away;
   return { x: -left * r, y: ahead * r };
+}
+
+/** Two landmarks are at our galaxy's black hole, so the one you stand at is put a little to the side. */
+function landmarkPoint(l: Landmark): { x: number; y: number } {
+  const { x, y } = mapPoint(l.star?.pos ?? l.pos!);
+  return l.id === 'core' ? { x: x + 0.07, y } : { x, y };
 }
 
 /** Where a galaxy is on the map of galaxies: as mapPoint, but with the middle of ours in the middle, and 1 at a million parsecs. */
@@ -284,7 +290,7 @@ export function createPlaces(app: {
     } else {
       disc.append(make('span', 'toward', '↑ Galactic centre'));
       disc.append(pin('sun', 'The Sun', sun, mapPoint(sun.pos), true, () => app.go(sun)),
-        ...landmarks.map((l) => pin(l.id, l.name, l.star, mapPoint(l.star?.pos ?? l.pos!), l.group === group, () => app.go(l.star, l), l.group)));
+        ...landmarks.map((l) => pin(l.id, l.name, l.star, landmarkPoint(l), l.group === group, () => app.go(l.star, l), l.group)));
     }
     if (!far && !isAway(host) && !isSun(host) && !landmarks.some((l) => isHere(l.star))) {
       const here = make('div', 'pin here');

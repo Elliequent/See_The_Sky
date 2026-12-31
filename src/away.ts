@@ -90,11 +90,11 @@ export function simulatedShare(sky: Sky): number {
   return sky.row.reduce((n, row, k) => n + (simulatedIn(sky.sources[sky.source[k]])?.[row] ?? 0), 0) / sky.count;
 }
 
-/** Rounded up, so it never flatters. */
+/** Rounded up, so it never flatters, but never to all of them when some are real. */
 export function shareText(share: number, away = share > 0): { headline: string; rest: string | null } {
   const percent = Math.ceil(share * 100 - 1e-9);
   return {
-    headline: `Simulated stars: ${percent}%`,
+    headline: `Simulated stars: ${share > 0.99 && share < 1 ? 'over 99' : percent}%`,
     rest: away ? `The other ${100 - percent}% are real, at estimated depths.` : null,
   };
 }

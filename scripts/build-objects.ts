@@ -6,6 +6,7 @@ import { decode } from '../src/catalogue.ts';
 import type { StarSet } from '../src/catalogue.ts';
 import { decodeDust, dimming } from '../src/dust.ts';
 import { canVisit, starAt } from '../src/explore.ts';
+import { coreStars } from '../src/core-sky.ts';
 import type { Star } from '../src/explore.ts';
 import type { Landmark, Objects, Patch } from '../src/objects.ts';
 import type { Vec3 } from '../src/observer.ts';
@@ -51,7 +52,10 @@ for (const tier of ['bright', 'mid', 'near']) {
     }));
   }
 }
+// The star beside the black hole is filed with the app itself.
+const beside = starAt(coreStars(JSON.parse(await readFile(join(import.meta.dirname, '../public/core.json'), 'utf8')).orbits.slice(0, 1), 0), 0);
 function find(name: string): Star {
+  if (name === beside.name) return beside;
   const i = named.names.findIndex((n) => n.name === name || n.aliases.includes(name));
   const star = numbered.get(name) ?? (i < 0 ? undefined : starAt(named, i));
   if (!star) throw new Error(`${name} is not in the star map`);
@@ -105,7 +109,7 @@ const patches = OBJECTS.map((o): Patch => {
 
 const landmarks = LANDMARKS.map(({ at, star: starName, ...l }): Landmark => {
   const star = starName === null ? null : find(starName);
-  const allowed = star === null || canVisit(star);
+  const allowed = star === null || star === beside || canVisit(star);
   if (allowed !== true) throw new Error(`${l.name}: ${starName} can't be visited (${allowed})`);
   let pos: Vec3 | null = null;
   let patch: string | null = null;

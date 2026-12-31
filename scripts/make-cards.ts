@@ -37,6 +37,8 @@ async function take(page: Page, id: string, group: string, facing: boolean) {
   await page.waitForSelector('body:not([data-travelling])');
   await page.waitForSelector('body[data-glow="shown"]', { timeout: 60_000 });
   const hide = await page.addStyleTag({ content: 'body > *:not(#sky) { visibility: hidden !important; } #sky { box-shadow: none !important; }' });
+  // Closer to the black hole, or it would be too small to see.
+  for (let n = 0; id === 'core' && n < 9; n++) await page.keyboard.press('+');
   await page.waitForTimeout(900);
   let best = await picture(page);
   // With nothing in particular to face, look round and keep the richest view.
@@ -53,7 +55,7 @@ async function take(page: Page, id: string, group: string, facing: boolean) {
 
 try {
   const open = async () => {
-    const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    const page = await browser.newPage({ viewport: { width: 960, height: 540 }, reducedMotion: 'reduce' });
     await page.goto(server.resolvedUrls!.local[0]);
     await page.waitForSelector('body[data-ready]');
     return page;
