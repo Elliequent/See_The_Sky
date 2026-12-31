@@ -10,6 +10,7 @@
     "data:build": "node scripts/build-data.ts",
     "data:glow": "node scripts/build-glow.ts",
     "data:objects": "node scripts/build-objects.ts",
+    "data:galaxies": "node scripts/fetch-galaxies.ts && node scripts/build-galaxies.ts",
     "cards": "node scripts/make-cards.ts",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
