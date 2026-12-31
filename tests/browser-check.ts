@@ -594,7 +594,7 @@ async function places() {
       for (const l of names) {
         const line = page.locator(`.list [data-go="${l.id}"]`);
         await line.hover();
-        // The line opens to say more, which on a short screen can run past the bottom of the list. Its name must still show.
+        // Pointing at a line must not push it out of the list.
         const list = (await page.locator('.list').boundingBox())!;
         const title = (await line.locator('b').boundingBox())!;
         assert.ok(within(title, size) && title.y >= list.y && title.y + title.height <= list.y + list.height, `${l.id} should be on screen: ${when}`);
