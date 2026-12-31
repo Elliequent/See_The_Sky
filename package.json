@@ -12,6 +12,7 @@
     "data:objects": "node scripts/build-objects.ts",
     "data:galaxies": "node scripts/fetch-galaxies.ts && node scripts/build-galaxies.ts",
     "data:pack": "node scripts/pack-data.ts",
+    "pictures": "node scripts/make-pictures.ts",
     "cards": "node scripts/make-cards.ts",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

@@ -1,10 +1,114 @@
+<div align="center">
+
+<a href="https://elliequent.github.io/See_The_Sky/"><img src="docs/images/hero.jpg" alt="The Milky Way over a rocky planet around the star Maia, in the Pleiades" width="100%"></a>
+
 # See the Sky
 
-**Open it: <https://elliequent.github.io/See_The_Sky/>**
+**Pick a real star. Stand on a planet beside it. Look up.**
 
-Sit under the night sky of a planet around another star. In our own galaxy, every star you see is a real, catalogued one, except beside the black hole at its centre. You can also stand in four other galaxies. Where any of the sky is simulated, the app says how much.
+### [✦ Open See the Sky ✦](https://elliequent.github.io/See_The_Sky/)
 
-## Run it
+Runs in your browser. Nothing to install.
+
+</div>
+
+The constellations you know only work from here. Travel a few hundred light-years and the sky rearranges itself. This works out the night sky you would see from around another star, using measured positions, brightness and colours from star catalogues.
+
+## Places to stand
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/images/orion.jpg" alt="A pink sky full of stars over red rocks"><br><b>Inside the Orion Nebula</b><br>The gas is all around you, so the whole sky glows pink.</td>
+<td width="50%" valign="top"><img src="docs/images/core.jpg" alt="A black disc with a glowing ring in a sky crowded with stars"><br><b>Beside our galaxy's black hole</b><br>Its gravity bends the light of the stars behind it. Over 99% of the stars here are simulated.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/images/tarantula.jpg" alt="The Milky Way seen from outside, above a planet in the Large Magellanic Cloud"><br><b>In another galaxy</b><br>Our own Milky Way, seen from the Large Magellanic Cloud. 5% of the stars here are simulated.</td>
+<td width="50%" valign="top"><img src="docs/images/scorpius.jpg" alt="Bright stars and faint glow seen from the star Acrab"><br><b>Among the stars of Scorpius</b><br>The sky from Acrab, 404 light-years from Earth.</td>
+</tr>
+</table>
+
+Choose from a map of star clusters, nebulae and other wonders, search for a star by name, or click any star you can see and go there.
+
+<table>
+<tr>
+<td width="76%"><img src="docs/images/map.jpg" alt="The map of places to visit"></td>
+<td width="24%"><img src="docs/images/phone.jpg" alt="The app at phone size, showing the sky near TRAPPIST-1"></td>
+</tr>
+</table>
+
+## Real or simulated?
+
+This is a fun tool, not a scientific simulation, but it is always honest about which is which. **The corner of the screen gives the share of simulated stars wherever you stand.** The rule: turn up what is real, never add what isn't.
+
+| Where you stand | Simulated stars |
+|---|---|
+| Anywhere you can visit in the Milky Way, except its core | **None.** Every star is a catalogued one |
+| In four other galaxies | **Never more than half.** The bright stars are real, the faintest are filled in |
+| Beside the black hole at the galactic core | **Over 99%.** Dust hides that region, so this is the one exception |
+
+The planets and the ground are always imagined. Each star has its own, the same on every visit.
+
+<details>
+<summary><b>What is real, and what is turned up</b></summary>
+
+- Star positions, brightness and colour come from measurements. In the Milky Way, no star is simulated except at the core.
+- The Milky Way's glow is the added-up light of 22 million measured stars, worked out for where you stand. It is drawn at 1.5 times its measured brightness, with its colours turned up.
+- 37 nebulae and 4 galaxies are at their measured places, sizes and distances. They are drawn as soft shapes, without fine detail, and very small ones look a little larger. Faint ones are turned up too, but bright ones are held back so the stars still show. Their colours show what kind of thing they are.
+- Dust between the stars dims and reddens them, using a measured 3D map.
+- The planet and its tilt are imagined, so the horizon is arbitrary. "Rotate horizon" shows the other half of the sky.
+- The ground is imagined. It is made in the browser from the star's own number, so each star has its own and it is the same every time. It is lit by the sky as drawn.
+- You can visit stars up to 1,000 parsecs (about 3,260 light-years) from the Sun whose distance is known to within 20%.
+
+</details>
+
+<details>
+<summary><b>At the galactic core</b></summary>
+
+**Places**, then **Wonders**, then **Beside the black hole** takes you to the star S301, about 12 times the Earth-Sun distance from the black hole at the centre of our galaxy.
+
+- Over 99% of the stars are simulated, and the corner says so. This is the one exception to the 50% limit below.
+- 40 stars, S301 among them, are real. They are placed from their published orbits, as they were in early 2023. S301's orbit has two mirror-image solutions that fit equally well, and the first is used.
+- How crowded the simulated stars are, and how that falls away, is measured by infrared surveys. Beyond about 10 light-years from the hole, how fast it falls away is estimated. Their mixture is that of the stars near the Sun. Bright giants are left out close in, where surveys find few.
+- Only about 200,000 of the brightest are drawn one by one. The glow stands for the rest, and its shape is drawn, not measured.
+- The size of the black disc and the bending of light follow the textbook formulas, using the measured mass and distance.
+- The ring of hot gas is real, but it shines mostly in radio waves. Eyes would not see it like this, and its look is drawn.
+
+</details>
+
+<details>
+<summary><b>In other galaxies</b></summary>
+
+You can visit a few places in the Large and Small Magellanic Clouds, Triangulum and Andromeda, from **Places**, then **Galaxies**.
+
+- You always stand by a real recorded star. The bright stars around you are real too: Gaia recorded them in the Magellanic Clouds, and Gaia and Hubble in Triangulum and Andromeda.
+- How deep each star lies in its galaxy is estimated from the galaxy's published shape, so the patterns of stars are not the true ones.
+- Stars too faint to have been recorded are simulated, following the mixture of stars near the Sun. The corner always gives the share, counted from the finished file. A place that would be more than 50% simulated is left out.
+- Hubble's pictures of Triangulum end about 1,500 light-years to one side of each place there, so some fainter stars on that side are missing. The app says so.
+- The glow of the Magellanic Clouds follows the starlight Gaia recorded. The glow of Triangulum and Andromeda is drawn from their published shape and brightness, without spiral arms.
+- The Milky Way seen from outside is drawn from a published model. Its bright middle is held back so that its arms show, and how bright the arms are is a guess.
+- Dust inside these galaxies is taken as one average value, and their nebulae are not shown.
+
+</details>
+
+<details>
+<summary><b>Known limits</b></summary>
+
+- Beyond about 2,450 light-years from the Sun you are near the edge of the map. The horizon marks which way the data runs out, and which dim stars are close by is only approximate. The app says so.
+- Beyond about 330 light-years from the Sun, the dimmest red stars are left out, so a few very faint neighbours may be missing.
+- Some close pairs of stars appear as one star with their combined light, as the old catalogues list them.
+- About 1,300 bright entries in Gaia have no colour and often a badly wrong distance, so they are left out. Where Gaia and Hipparcos strongly disagree about a bright star, the app keeps a good Hipparcos distance.
+- The dust map ends about 4,000 light-years from the Sun, and about 1,300 above and below the Milky Way's plane. No dust is assumed past that.
+- The glow takes a few seconds to work out after you arrive, longer on a slow computer. The stars appear first.
+- Only nebulae with a well-measured distance and brightness are included. Dark clouds show as gaps in the glow.
+- A small number of stars visible from Earth have no usable distance, so they appear only in Earth's sky.
+
+</details>
+
+## Finding your way
+
+Drag or use the arrow keys to look around. Scroll, pinch, or press + and - to zoom. Press M or **Places** for a map of star clusters, nebulae and other landmarks to visit. Click a star to see what it is, or to go there. Click a nebula or galaxy to see what it is. Search covers stars with names or designations; millions more have only a Gaia number, and you reach those by clicking them.
+
+## Run it yourself
 
 You need [Node.js](https://nodejs.org) 24 or newer.
 
@@ -20,70 +124,33 @@ That builds everything from the original archives. To skip it, download `see-the
 
 If Zenodo refuses the dust map ("unusual traffic"), open the address the script prints in a browser and save the 3.3 GB file as `data/raw/mean_and_std_healpix.fits`. Then run `npm run data` again.
 
-Drag or use the arrow keys to look around. Scroll, pinch, or press + and - to zoom. Press M or **Places** for a map of star clusters, nebulae and other landmarks to visit. Click a star to see what it is, or to go there. Click a nebula or galaxy to see what it is. Search covers stars with names or designations; millions more have only a Gaia number, and you reach those by clicking them.
-
-## What is real
-
-The rule for the whole app: turn up what is real, never add what isn't. The galactic core is the one exception in our own galaxy.
-
-- Star positions, brightness and colour come from measurements. In the Milky Way, no star is simulated except at the core.
-- The Milky Way's glow is the added-up light of 22 million measured stars, worked out for where you stand. It is drawn at 1.5 times its measured brightness, with its colours turned up.
-- 37 nebulae and 4 galaxies are at their measured places, sizes and distances. They are drawn as soft shapes, without fine detail, and very small ones look a little larger. Faint ones are turned up too, but bright ones are held back so the stars still show. Their colours show what kind of thing they are.
-- Dust between the stars dims and reddens them, using a measured 3D map.
-- The planet and its tilt are imagined, so the horizon is arbitrary. "Rotate horizon" shows the other half of the sky.
-- The ground is imagined. It is made in the browser from the star's own number, so each star has its own and it is the same every time. It is lit by the sky as drawn.
-- You can visit stars up to 1,000 parsecs (about 3,260 light-years) from the Sun whose distance is known to within 20%.
-
-### At the galactic core
-
-**Places**, then **Wonders**, then **Beside the black hole** takes you to the star S301, about 12 times the Earth-Sun distance from the black hole at the centre of our galaxy.
-
-- Over 99% of the stars are simulated, and the corner says so. This is the one exception to the 50% limit below.
-- 40 stars, S301 among them, are real. They are placed from their published orbits, as they were in early 2023. S301's orbit has two mirror-image solutions that fit equally well, and the first is used.
-- How crowded the simulated stars are, and how that falls away, is measured by infrared surveys. Beyond about 10 light-years from the hole, how fast it falls away is estimated. Their mixture is that of the stars near the Sun. Bright giants are left out close in, where surveys find few.
-- Only about 200,000 of the brightest are drawn one by one. The glow stands for the rest, and its shape is drawn, not measured.
-- The size of the black disc and the bending of light follow the textbook formulas, using the measured mass and distance.
-- The ring of hot gas is real, but it shines mostly in radio waves. Eyes would not see it like this, and its look is drawn.
-
-### In other galaxies
-
-You can visit a few places in the Large and Small Magellanic Clouds, Triangulum and Andromeda, from **Places**, then **Galaxies**.
-
-- You always stand by a real recorded star. The bright stars around you are real too: Gaia recorded them in the Magellanic Clouds, and Gaia and Hubble in Triangulum and Andromeda.
-- How deep each star lies in its galaxy is estimated from the galaxy's published shape, so the patterns of stars are not the true ones.
-- Stars too faint to have been recorded are simulated, following the mixture of stars near the Sun. The corner always gives the share, counted from the finished file. A place that would be more than 50% simulated is left out.
-- Hubble's pictures of Triangulum end about 1,500 light-years to one side of each place there, so some fainter stars on that side are missing. The app says so.
-- The glow of the Magellanic Clouds follows the starlight Gaia recorded. The glow of Triangulum and Andromeda is drawn from their published shape and brightness, without spiral arms.
-- The Milky Way seen from outside is drawn from a published model. Its bright middle is held back so that its arms show, and how bright the arms are is a guess.
-- Dust inside these galaxies is taken as one average value, and their nebulae are not shown.
-
-## Known limits of this version
-
-- Beyond about 2,450 light-years from the Sun you are near the edge of the map. The horizon marks which way the data runs out, and which dim stars are close by is only approximate. The app says so.
-- Beyond about 330 light-years from the Sun, the dimmest red stars are left out, so a few very faint neighbours may be missing.
-- Some close pairs of stars appear as one star with their combined light, as the old catalogues list them.
-- About 1,300 bright entries in Gaia have no colour and often a badly wrong distance, so they are left out. Where Gaia and Hipparcos strongly disagree about a bright star, the app keeps a good Hipparcos distance.
-- The dust map ends about 4,000 light-years from the Sun, and about 1,300 above and below the Milky Way's plane. No dust is assumed past that.
-- The glow takes a few seconds to work out after you arrive, longer on a slow computer. The stars appear first.
-- Only nebulae with a well-measured distance and brightness are included. Dark clouds show as gaps in the glow.
-- A small number of stars visible from Earth have no usable distance, so they appear only in Earth's sky.
-
-## Develop
+<details>
+<summary><b>For developers</b></summary>
 
 ```
 npm test         # calculations, including checks against the real catalogue
 npm run check    # drives the real app in Microsoft Edge, saves pictures to test-output/
 npm run build    # writes a static site to dist/
 npm run cards    # retakes the small pictures in the Places list, using Microsoft Edge
+npm run pictures # retakes the pictures on this page and the one shown with links
 ```
 
 To rebuild one part of the data from files you already have: `npm run data:glow` for the Milky Way's glow, `npm run data:objects` for nebulae, galaxies and places, `npm run data:galaxies` for the skies of other galaxies.
 
 The design and plans are in `docs/superpowers/`.
 
-## Publish
+</details>
+
+<details>
+<summary><b>Publishing</b></summary>
 
 Every push to `main` tests, builds and publishes the site to GitHub Pages (`.github/workflows/publish.yml`). The star data comes from a release. If you rebuild the data, run `npm run data:pack`, attach `release/see-the-sky-data.tar.gz` to a new release, change `data-1` in the workflow and in this file to its tag, and commit `data.sha256` with it.
+
+</details>
+
+## Built with
+
+[TypeScript](https://www.typescriptlang.org), [Three.js](https://threejs.org) and [Vite](https://vite.dev), with [Claude Code](https://claude.com/claude-code). The type is [Instrument Sans](https://github.com/Instrument/instrument-sans).
 
 ## Licence
 
