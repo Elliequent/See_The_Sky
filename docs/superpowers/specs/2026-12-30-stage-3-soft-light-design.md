@@ -14,7 +14,7 @@ Two mock-ups show the look: [soft light](https://claude.ai/artifact/MfZJdsjsTmAv
 
 ### Milky Way glow
 
-- Every sky has the glow, worked out for the star you are standing by. It is drawn at 3 times the measured light, in the stars' own colours turned up. **[Elaine]**
+- Every sky has the glow, worked out for the star you are standing by. It is drawn at 1.5 times the measured light, in the stars' own colours turned up. It was 3 times until 2026-12-31, when it outshone the nebulae; faint nebulae stay at 3. **[Elaine]**
 - There is no brightness slider in the app. **[call]**
 - On arrival the stars appear first. The glow fades in when it is ready, a few seconds later on Elaine's PC. **[call]**
 - The status line reads "Measured sky, with its glow and colours turned up."

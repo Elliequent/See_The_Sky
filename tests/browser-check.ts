@@ -594,7 +594,10 @@ async function places() {
       for (const l of names) {
         const line = page.locator(`.list [data-go="${l.id}"]`);
         await line.hover();
-        assert.ok(within((await line.boundingBox())!, size), `${l.id} should be on screen: ${when}`);
+        // The line opens to say more, which on a short screen can run past the bottom of the list. Its name must still show.
+        const list = (await page.locator('.list').boundingBox())!;
+        const title = (await line.locator('b').boundingBox())!;
+        assert.ok(within(title, size) && title.y >= list.y && title.y + title.height <= list.y + list.height, `${l.id} should be on screen: ${when}`);
         if (size.width > 1000 && l !== names[0]) continue;
         const pin = await page.locator(`.pin[data-go="${l.id}"] span`).boundingBox();
         assert.ok(pin && within(pin, size), `the name ${l.id} should show on the map: ${when}`);

@@ -51,7 +51,9 @@ export interface Objects {
   landmarks: Landmark[];
 }
 
-/** The glow and faint patches are drawn this many times brighter than measured. Bright patches are held back (BRIGHTEST), and the app says so. */
+/** The Milky Way's glow is drawn this many times brighter than measured: gently, so that it doesn't outshine the nebulae. */
+export const GLOW_BOOST = 1.5;
+/** Faint patches are drawn this many times brighter than measured. Bright patches are held back (BRIGHTEST), and the app says so. */
 export const BOOST = 3;
 /** A small nebula fainter than this can't be seen even when turned up. */
 export const FAINTEST = MAG_LIMIT + 2.5 * Math.log10(BOOST);

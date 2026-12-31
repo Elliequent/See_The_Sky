@@ -4,7 +4,7 @@ import {
 } from 'three';
 import { toGalactic } from './dust.ts';
 import { MAP_HEIGHT, MAP_WIDTH } from './glow.ts';
-import { BOOST, shownStrength } from './objects.ts';
+import { GLOW_BOOST, shownStrength } from './objects.ts';
 import type { PatchLook } from './objects.ts';
 import { dot } from './observer.ts';
 import type { Vec3 } from './observer.ts';
@@ -42,7 +42,7 @@ void main() {
       vec3 measured = texture2D(map, vec2(atan(g.y, g.x) / 6.2831853, 0.5 - asin(clamp(g.z, -1.0, 1.0)) / 3.14159265)).rgb;
       // The stars' own colours, turned up.
       float grey = dot(measured, vec3(0.2126, 0.7152, 0.0722));
-      light = max(vec3(0.0), mix(vec3(grey), measured, 2.1)) * vec3(0.9, 0.98, 1.22) * ${BOOST.toFixed(1)} * amount;
+      light = max(vec3(0.0), mix(vec3(grey), measured, 2.1)) * vec3(0.9, 0.98, 1.22) * ${GLOW_BOOST.toFixed(1)} * amount;
     }
     for (int i = 0; i < count; i++) {
       float c = dot(d, towards[i]);
