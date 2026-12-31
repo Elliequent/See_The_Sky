@@ -387,6 +387,7 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
       li.textContent = note;
       return li;
     }));
+    renderer.setGround(seedOf(s));
     select(null);
     setHorizon(false);
   }

@@ -1,12 +1,14 @@
 import type { AwayGlow } from './away.ts';
 import {
-  AdditiveBlending, BackSide, BufferAttribute, BufferGeometry, Color, Mesh, PerspectiveCamera, Points, Scene,
-  ShaderMaterial, SphereGeometry, Vector3, WebGLRenderer,
+  AdditiveBlending, BufferAttribute, BufferGeometry, Color, PerspectiveCamera, Points, Scene, ShaderMaterial, Vector3, WebGLRenderer,
 } from 'three';
+import { Ground } from './ground.ts';
 import { canPointAt } from './objects.ts';
 import type { PatchLook } from './objects.ts';
 import { dot } from './observer.ts';
 import type { Frame, Vec3, View } from './observer.ts';
+import { skylightFrom } from './skylight.ts';
+import type { Sample, SkyLight } from './skylight.ts';
 import { starColour, starLook } from './sky.ts';
 import type { Sky } from './sky.ts';
 import { SoftLight } from './soft-light.ts';
@@ -44,19 +46,6 @@ void main() {
   gl_FragColor = vec4(colour * min(1.0, core * 1.3 + glow) * vAlpha, 1.0);
 }`;
 
-const groundVertex = `
-varying float vHeight;
-void main() {
-  vHeight = position.y;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-}`;
-
-const groundFragment = `
-varying float vHeight;
-void main() {
-  gl_FragColor = vec4(mix(vec3(0.0), vec3(0.035, 0.037, 0.045), exp(vHeight * 40.0)), 1.0);
-}`;
-
 /** Draws the sky. World axes: x east, y up, z south. */
 export class SkyRenderer {
   private readonly canvas: HTMLCanvasElement;
@@ -70,12 +59,17 @@ export class SkyRenderer {
   private sky: Sky | null = null;
   private looks: PatchLook[] = [];
   private queued = false;
+  private ground: Ground | null = null;
+  /** The ground is far larger than the sky is drawn, so it has a camera of its own. */
+  private readonly eye = new PerspectiveCamera(70, 1, 0.3, 20_000);
+  /** Light on the ground before and after the glow has appeared, or null if the sky has changed since. */
+  private light: { before: SkyLight; after: SkyLight } | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.gl = new WebGLRenderer({ canvas, antialias: true });
     this.scene.background = new Color(0x020309);
-    this.camera.rotation.order = 'YXZ';
+    this.camera.rotation.order = this.eye.rotation.order = 'YXZ';
 
     const stars = new Points(this.geometry, new ShaderMaterial({
       vertexShader: starVertex,
@@ -86,14 +80,7 @@ export class SkyRenderer {
       depthWrite: false,
     }));
     stars.frustumCulled = false;
-    const ground = new Mesh(
-      new SphereGeometry(1, 96, 24, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2),
-      new ShaderMaterial({ vertexShader: groundVertex, fragmentShader: groundFragment, side: BackSide, depthTest: false }),
-    );
-    // The ground is drawn last so that it hides the stars below the horizon.
-    ground.renderOrder = 1;
-    ground.frustumCulled = false;
-    this.scene.add(this.soft.mesh, stars, ground);
+    this.scene.add(this.soft.mesh, stars);
 
     // Graphics can reset, for example when a computer sleeps. Nothing else would ask for a redraw.
     canvas.addEventListener('webglcontextrestored', () => this.draw());
@@ -119,6 +106,7 @@ export class SkyRenderer {
         tint[k * 3 + j] = shown + (1 - shown) * pale;
       });
     }
+    this.light = null;
     this.geometry.dispose();
     this.geometry.setAttribute('position', new BufferAttribute(position, 3));
     this.geometry.setAttribute('tint', new BufferAttribute(tint, 3));
@@ -130,6 +118,7 @@ export class SkyRenderer {
   /** The glow for this place, or null to take the old one away. */
   setGlow(glow: Float32Array | AwayGlow | null): void {
     this.soft.setGlow(glow, performance.now());
+    this.light = null;
     this.draw();
   }
 
@@ -137,7 +126,54 @@ export class SkyRenderer {
   setPatches(looks: PatchLook[]): void {
     this.looks = looks;
     this.soft.setPatches(looks);
+    this.light = null;
     this.draw();
+  }
+
+  /** The land of a star's planet, always the same for the same number. */
+  setGround(seed: number): void {
+    this.ground?.dispose();
+    this.ground = new Ground(seed);
+    this.light = null;
+    this.draw();
+  }
+
+  /** Whether a direction (world axes) is below the horizon or behind a hill. */
+  private covered({ x, y, z }: { x: number; y: number; z: number }): boolean {
+    if (!this.ground) return y < 0;
+    const azimuth = Math.floor((Math.atan2(x, -z) / DEG + 360) % 360);
+    return Math.asin(Math.max(-1, Math.min(1, y))) / DEG < Math.max(0, this.ground.skyline[azimuth]);
+  }
+
+  /** The sky as it is drawn, in pieces, in world axes. */
+  private *pieces(withGlow: boolean): Generator<Sample> {
+    for (const s of this.soft.samples(withGlow)) yield { ...s, dir: this.toWorld(s.dir) };
+    if (!this.sky) return;
+    const { count, dir, mag, colourIndex } = this.sky;
+    for (let k = 0; k < count; k++) {
+      const weight = Math.min(0.12, 0.004 * 10 ** (-0.4 * mag[k]));
+      // Fainter stars add nothing to notice.
+      if (weight < 1e-5) continue;
+      yield { dir: this.toWorld([dir[k * 3], dir[k * 3 + 1], dir[k * 3 + 2]]), colour: starColour(colourIndex[k]).map((v) => v ** (1 / 2.2)) as Vec3, weight };
+    }
+  }
+
+  private drawGround(): void {
+    if (!this.ground) return;
+    this.light ??= { before: skylightFrom(this.pieces(false)), after: skylightFrom(this.pieces(true)) };
+    const { before, after } = this.light;
+    const t = this.soft.amount;
+    const between = (k: keyof SkyLight) => before[k].map((v, i) => v + (after[k][i] - v) * t) as Vec3;
+    this.ground.setLight({ even: between('even'), x: between('x'), y: between('y'), z: between('z'), haze: between('haze') });
+    this.eye.fov = this.camera.fov;
+    this.eye.aspect = this.camera.aspect;
+    this.eye.rotation.copy(this.camera.rotation);
+    this.eye.updateProjectionMatrix();
+    // Drawn over the sky, hiding what is behind it.
+    this.gl.autoClear = false;
+    this.gl.clearDepth();
+    this.gl.render(this.ground.scene, this.eye);
+    this.gl.autoClear = true;
   }
 
   setView(v: View): void {
@@ -151,7 +187,7 @@ export class SkyRenderer {
   /** Where a direction (catalogue axes) falls on the canvas, in CSS pixels, or null if out of view. */
   project(d: Vec3): { x: number; y: number } | null {
     const p = new Vector3(...this.toWorld(d));
-    return p.y < 0 ? null : this.toScreen(p);
+    return this.covered(p) ? null : this.toScreen(p);
   }
 
   /** The point on the horizon at the same compass bearing as a direction, even one below the ground. */
@@ -195,7 +231,7 @@ export class SkyRenderer {
   /** The smallest nebula or galaxy at a point on the canvas, as its place in the last setPatches. */
   pickPatch(px: number, py: number): number | null {
     const w = new Vector3((px / this.canvas.clientWidth) * 2 - 1, 1 - (py / this.canvas.clientHeight) * 2, 0.5).unproject(this.camera).normalize();
-    if (w.y < 0) return null;
+    if (this.covered(w)) return null;
     const d = this.toCatalogue(w);
     const slack = (PICK_RADIUS / this.canvas.clientHeight) * this.camera.fov * DEG;
     let best: number | null = null;
@@ -239,6 +275,7 @@ export class SkyRenderer {
         slope: Math.tan((this.camera.fov * DEG) / 2), width: this.canvas.width, height: this.canvas.height,
       }, performance.now(), still.matches ? 0 : FADE);
       this.gl.render(this.scene, this.camera);
+      this.drawGround();
       if (fading) this.draw();
     });
   }

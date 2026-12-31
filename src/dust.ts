@@ -28,6 +28,10 @@ export function toGalactic(v: Vec3): Vec3 {
   return [a[0] * v[0] + a[1] * v[1] + a[2] * v[2], b[0] * v[0] + b[1] * v[1] + b[2] * v[2], c[0] * v[0] + c[1] * v[1] + c[2] * v[2]];
 }
 
+export function fromGalactic([x, y, z]: Vec3): Vec3 {
+  return [0, 1, 2].map((k) => x * GALACTIC[0][k] + y * GALACTIC[1][k] + z * GALACTIC[2][k]) as Vec3;
+}
+
 export function encodeDust(d: Dust): ArrayBuffer {
   const buf = new ArrayBuffer(HEADER_BYTES + d.values.length);
   new Uint32Array(buf, 0, 4).set([MAGIC, ...d.size]);
