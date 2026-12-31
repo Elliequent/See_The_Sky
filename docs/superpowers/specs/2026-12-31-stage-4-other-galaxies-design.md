@@ -1,6 +1,6 @@
 # Stage 4: other galaxies
 
-Status: draft, waiting for Elaine's approval
+Status: approved by Elaine 2026-12-31
 
 Part of [See the Sky: design](2026-12-28-see-the-sky-design.md). **[Elaine]** = decided by Elaine. **[call]** = proposed by Claude, open to correction.
 
@@ -59,7 +59,7 @@ Because depth is estimated, the patterns of stars in these skies are not the tru
 - Choosing it keeps you by your current star, if that star is in the Milky Way. From another galaxy, it takes you home to the Sun first. The view turns to the true direction of Sagittarius A*, with a ring and note as for other landmarks. **[Elaine: a marker saying it is too far to be seen]**
 - The note: "The giant black hole at the centre of our galaxy is this way, about 26,700 light-years from Earth. It is too far away to see, and gives off no light." The distance is to be checked against its published source.
 - Nothing is simulated, so the corner still reads 0%.
-- This replaces the special trip planned earlier. Elaine has still to confirm it.
+- This replaces the special trip planned earlier. Confirmed by Elaine 2026-12-31.
 
 ## Not included
 
