@@ -7,6 +7,7 @@ import { decodeDust } from './dust.ts';
 import type { Dust } from './dust.ts';
 import type { Objects } from './objects.ts';
 import type { Vec3 } from './observer.ts';
+import type { Orbit } from './orbits.ts';
 
 const KEEP = 40;
 const BRIGHT = 'bright/all';
@@ -77,6 +78,9 @@ export class StarStore {
 
   /** Nebulae, galaxies and places to visit. */
   objects = this.once(async (): Promise<Objects> => JSON.parse(new TextDecoder().decode(await this.get('objects.json'))));
+
+  /** The real stars round our galaxy's black hole. This file is part of the app, not of the prepared data. */
+  core = this.once(async (): Promise<Orbit[]> => JSON.parse(new TextDecoder().decode(await this.get('../core.json'))).orbits);
 
   /** The other galaxies, and where to stand in them. */
   away = this.once(async (): Promise<Away> => JSON.parse(new TextDecoder().decode(await this.get('away/index.json'))));

@@ -41,15 +41,16 @@ describe('nebulae, galaxies and landmarks', () => {
       .toEqual(['Andromeda Galaxy', 'Large Magellanic Cloud', 'Small Magellanic Cloud', 'Triangulum Galaxy']);
   });
 
-  it('has all 23 landmarks in their groups', () => {
+  it('has all 24 landmarks in their groups', () => {
     const inGroup = (g: string) => landmarks.filter((l) => l.group === g).length;
-    expect(['clusters', 'nebulae', 'stars', 'wonders'].map(inGroup)).toEqual([4, 7, 6, 6]);
+    expect(['clusters', 'nebulae', 'stars', 'wonders'].map(inGroup)).toEqual([4, 7, 6, 7]);
   });
 
   it('stands on a star that can be visited, close to the landmark', () => {
     for (const l of landmarks) {
       if (!l.star) continue;
-      expect(canVisit(l.star), l.name).toBe(true);
+      // The star beside the black hole has a way in of its own.
+      expect(l.id === 'core' || canVisit(l.star), l.name).toBe(true);
       if (l.id !== 'edge') expect(l.off * LY_PER_PC, l.name).toBeLessThanOrEqual(15);
       expect(l.pos === null, l.name).toBe(l.off === 0);
     }
@@ -186,9 +187,14 @@ describe('our own black hole', () => {
     const l = JSON.parse(readFileSync(file, 'utf8')).landmarks.find((x: { id: string }) => x.id === 'sgra');
     const pc = Math.hypot(...(l.pos as Vec3));
     expect(l.star).toBeNull();
-    expect(pc).toBeCloseTo(8178, 0);
+    expect(pc).toBeCloseTo(8277, 0);
     expect((Math.atan2(l.pos[1], l.pos[0]) * 180) / Math.PI + 360).toBeCloseTo(266.417, 2);
     expect((Math.asin(l.pos[2] / pc) * 180) / Math.PI).toBeCloseTo(-29.008, 2);
-    expect(l.note).toContain('about 26,700 light-years from Earth');
+    expect(l.note).toContain('about 27,000 light-years from Earth');
+  });
+  it('can be stood beside, by a star with a measured orbit', () => {
+    const l = JSON.parse(readFileSync(file, 'utf8')).landmarks.find((x: { id: string }) => x.id === 'core');
+    expect(l).toMatchObject({ group: 'wonders', name: 'Beside the black hole', star: { source: 'core/s301', row: 0, name: 'S301' } });
+    expect(l.off * 206_265).toBeCloseTo(11.5, 0);
   });
 });

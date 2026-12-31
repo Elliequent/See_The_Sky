@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { coreSky, coreStars } from '../src/core-sky.ts';
 import { describe, expect, test } from 'vitest';
 import { NO_DISTANCE } from '../src/catalogue.ts';
 import type { Catalogue } from '../src/catalogue.ts';
@@ -214,5 +216,28 @@ describe('in another galaxy', () => {
   });
   test('looking home is too far to see the Sun', () => {
     expect(explore.homeText(host, starAt(real, 0), clear)).toMatch(/^You are facing the Sun, but it is too faint to see from here/);
+  });
+});
+
+describe('at the galactic core', () => {
+  const { orbits } = JSON.parse(readFileSync(new URL('../public/core.json', import.meta.url), 'utf8'));
+  const stars = coreStars(orbits, 301);
+  const host = starAt(stars, 0);
+  const says = explore.statusText(host, coreSky(stars), 'shown', true);
+  test('says that nearly everything is simulated, and what is real', () => {
+    expect(says.status).toBe('Mostly simulated sky. The ground is imagined.');
+    expect(says.simulated).toBe('Simulated stars: over 99%');
+    expect(says.rest).toBe('Only the brightest 40 or so close to the black hole are real.');
+    expect(says.notes.join(' ')).toMatch(/How crowded the stars are is measured/);
+    expect(says.notes.join(' ')).toMatch(/radio waves/);
+  });
+  test('says which stars are real, and none can be visited', () => {
+    const [real, made] = [starAt(stars, 2), starAt(stars, 1000)];
+    expect(explore.describe(host, real, clear).source).toBe('Real star, on a measured orbit');
+    expect(explore.describe(host, made, clear).source).toBe('Simulated star');
+    expect(explore.titleOf(real)).toBe('S2');
+    for (const s of [real, made]) expect(explore.canVisit(s)).not.toBe(true);
+    expect(explore.edgeFrom(host)).toBeNull();
+    expect(explore.distanceFromEarth(host)).toBe('26,996 light-years');
   });
 });

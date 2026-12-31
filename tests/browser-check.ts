@@ -252,6 +252,145 @@ async function graphicsReset() {
   assert.equal(await litPixels(page, await snap(page, 'reset-after')), before, 'the stars and the glow should return');
 }
 
+/** Beside our galaxy's black hole, the one place where nearly every star is simulated. */
+async function core() {
+  const open1 = (page: Page) => page.getByRole('button', { name: 'Places', exact: true }).click()
+    .then(() => showGroup(page, 'wonders')).then(() => page.locator('.list [data-go="core"]').click());
+  /** The average colour of a small square. */
+  const spot = async (page: Page, x: number, y: number, half = 3) => {
+    const shot = await page.screenshot({ clip: { x: x - half, y: y - half, width: 2 * half, height: 2 * half } });
+    return page.evaluate(async (data) => {
+      const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+      const g = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+      g.drawImage(image, 0, 0);
+      const px = g.getImageData(0, 0, image.width, image.height).data;
+      return [0, 1, 2].map((k) => px.filter((_, i) => i % 4 === k).reduce((a, b) => a + b, 0) / (px.length / 4));
+    }, shot.toString('base64'));
+  };
+  /** Keeps hold of the app's own renderer, to ask it what is in view. */
+  const watch = async (page: Page) => {
+    await page.evaluate(async () => {
+      const load = (path: string) => import(/* @vite-ignore */ path);
+      const { SkyRenderer } = await load('/src/render.ts');
+      const old = SkyRenderer.prototype.setView;
+      SkyRenderer.prototype.setView = function (...args: unknown[]) {
+        Object.assign(window, { renderer: this });
+        return old.apply(this, args);
+      };
+    });
+    await page.mouse.move(100, 100);
+    await page.mouse.wheel(0, 1);
+    await page.mouse.wheel(0, -1);
+  };
+  const seen = (page: Page): Promise<{ fov: number; hole: { x: number; y: number; radius: number } | null }> => page.evaluate(() => {
+    const r = (window as unknown as { renderer: any }).renderer;
+    return { fov: r.camera.fov, hole: r.hole && { ...r.project(r.hole.dir), radius: r.pixels(r.hole.radius) } };
+  });
+  const total = (c: number[]) => c.reduce((a, b) => a + b, 0);
+  const from = async (start: (page: Page) => Promise<unknown>, size = { width: 1280, height: 800 }) => {
+    const { page, problems } = await open(undefined, size, undefined, 'reduce');
+    await ready(page);
+    await watch(page);
+    await start(page);
+    await open1(page);
+    await arrived(page);
+    await glowing(page);
+    const where = `at ${size.width}`;
+    assert.equal(await place(page), 'The galactic core');
+    assert.match((await page.locator('#number').textContent())!, /S301/);
+    assert.equal(await page.locator('#simulated').textContent(), 'Simulated stars: over 99%');
+    assert.equal(await page.locator('#rest').textContent(), 'Only the brightest 40 or so close to the black hole are real.');
+    assert.equal(await page.locator('#status').textContent(), 'Mostly simulated sky. The ground is imagined.');
+    assert.equal(await page.locator('#d-name').textContent(), 'Beside the black hole');
+    assert.ok(await page.locator('#edge').isHidden());
+    const panel = (await page.locator('#details').boundingBox())!;
+    assert.ok(within(panel, size), `the note should be on screen ${where}`);
+    for (const other of ['#place', '.dock', '#truth']) assert.ok(!overlap(panel, (await page.locator(other).boundingBox())!), `the note should not cover ${other} ${where}`);
+    await snap(page, `core-${size.width}`);
+    const hole = (await seen(page)).hole!;
+    assert.ok(!overlap(panel, { x: hole.x - 20, y: hole.y - 20, width: 40, height: 40 }), `the note should not cover the hole ${where}`);
+    return { page, problems, hole };
+  };
+  const visiting = async () => {
+    const { page, problems, hole } = await from(async () => {});
+    // The disc is black, and the gas beside it is bright and warm.
+    assert.ok(total(await spot(page, hole.x, hole.y)) < 12, 'the hole should be black');
+    const gas = await spot(page, hole.x, hole.y + hole.radius * 1.2, 2);
+    assert.ok(total(gas) > 200 && gas[0] > gas[2], `the gas should glow (${gas.map(Math.round)})`);
+    await page.locator('#close').click();
+    const began = Date.now();
+    await page.mouse.click(hole.x, hole.y);
+    await page.locator('#d-name', { hasText: "Our galaxy's black hole" }).waitFor();
+    assert.ok(Date.now() - began < 400, `a click should answer quickly (${Date.now() - began} ms)`);
+    assert.match((await page.locator('#d-note').textContent())!, /radio waves/);
+    assert.match((await page.locator('#d-here').textContent())!, /^1[12] times the Earth–Sun distance away$/);
+    assert.ok(await clickUntil(page, { x: 200, y: 150, step: 11 }, (name, source) => name === 'Simulated star' && source === 'Simulated star'), 'a simulated star should say so');
+    assert.ok(await page.locator('#go').isHidden());
+    // Closer than anywhere else.
+    const wide = async () => {
+      await page.mouse.move(640, 300);
+      for (let k = 0; k < 8; k++) await page.mouse.wheel(0, -600);
+      await page.waitForTimeout(200);
+      return Math.round((await seen(page)).fov);
+    };
+    assert.ok((await wide()) < 8, 'the core allows a closer look');
+    await snap(page, 'core-close');
+    const near = (await seen(page)).hole!;
+    assert.ok(near.x > 300 && near.x < 980 && near.y > 40 && near.y < 500 && near.radius > 100, `zooming should keep the hole in view (${JSON.stringify(near)})`);
+    await visit(page, 'Sirius');
+    await glowing(page);
+    assert.equal(await page.locator('#simulated').textContent(), 'Simulated stars: 0%');
+    assert.equal(await page.locator('#rest').isHidden(), true);
+    assert.equal((await seen(page)).hole, null);
+    assert.equal(Math.round((await seen(page)).fov), 70);
+    assert.equal(await wide(), 20);
+    await snap(page, 'core-left');
+    // From here on the old line looks towards it again.
+    await page.keyboard.press('m');
+    await showGroup(page, 'wonders');
+    await page.locator('.list [data-go="sgra"]').click();
+    assert.equal(await place(page), 'Sirius');
+    assert.deepEqual(problems, []);
+  };
+  const far = async () => {
+    const { page, problems } = await from(async (p) => {
+      await goFar(p, 'smc-heart');
+      await arrived(p);
+    }, { width: 390, height: 780 });
+    // Looking towards it from beside it is looking at it.
+    await page.getByRole('button', { name: 'Rotate horizon' }).click();
+    await page.getByRole('button', { name: 'Places', exact: true }).click();
+    await showGroup(page, 'wonders');
+    assert.equal(await page.locator('.list [aria-current]').getAttribute('data-go'), 'core');
+    await page.locator('.list [data-go="sgra"]').click();
+    assert.equal(await place(page), 'The galactic core');
+    assert.equal(await page.locator('#d-name').textContent(), "Our galaxy's black hole");
+    // Away again to another galaxy.
+    await goFar(page, 'lmc-disc');
+    await arrived(page);
+    assert.match((await page.locator('#status').textContent())!, /^Partly simulated sky/);
+    assert.equal((await seen(page)).hole, null);
+    assert.deepEqual(problems, []);
+  };
+  const small = async () => assert.deepEqual((await from(async () => {}, { width: 568, height: 320 })).problems, []);
+  const broken = async () => {
+    const { page } = await open((p) => p.route('**/core.json', (r) => r.abort()), undefined, undefined, 'reduce');
+    await ready(page);
+    await watch(page);
+    await open1(page);
+    await page.getByText('so you are still where you were').waitFor();
+    assert.equal(await place(page), 'The Sun');
+    await page.unroute('**/core.json');
+    await page.locator('#retry').click();
+    await page.locator('#place', { hasText: 'The galactic core' }).waitFor();
+    // A change of mind during the landing leaves nothing behind.
+    await visit(page, 'Vega');
+    assert.equal(await page.locator('#simulated').textContent(), 'Simulated stars: 0%');
+    assert.equal((await seen(page)).hole, null);
+  };
+  await Promise.all([visiting(), far(), small(), broken()]);
+}
+
 /** Every star has a ground of its own, and you come down to it from the sky. */
 async function ground() {
   /** A corner of the ground with no controls over it. */
@@ -656,7 +795,8 @@ async function landmarks() {
   const tour = async (size: { width: number; height: number }, half: number) => {
     const { page, problems } = await open(undefined, size, base, 'reduce');
     await ready(page);
-    const all = (await spots(page)).filter((_, i) => i % 2 === half);
+    // The core has a check of its own.
+    const all = (await spots(page)).filter((l) => l.id !== 'core').filter((_, i) => i % 2 === half);
     for (const l of all) {
       const where = `${l.id} at ${size.width}`;
       const before = await place(page);
@@ -1053,7 +1193,7 @@ try {
   hostedSite = await preview({ ...site, base: '/See_The_Sky/', preview: { port: 5198, host: '127.0.0.1' } });
   hostedBase = hostedSite.resolvedUrls!.local[0];
   browser = await chromium.launch({ channel: 'msedge', args: ['--enable-unsafe-swiftshader'] });
-  const checks = { mainFlow, starlight, phone, smallScreens, graphicsReset, ground, slowLoad, strayClicks, travelling, edge, changedMind, brokenTrip, glow, glowOrder, glowMissing, insideNebula, nebulaDetails, landmarks, places, otherGalaxy, awayAndBack, awayBroken, awayMenu, slowComputer, hosted, missingData, noGraphics };
+  const checks = { mainFlow, starlight, phone, smallScreens, graphicsReset, ground, core, slowLoad, strayClicks, travelling, edge, changedMind, brokenTrip, glow, glowOrder, glowMissing, insideNebula, nebulaDetails, landmarks, places, otherGalaxy, awayAndBack, awayBroken, awayMenu, slowComputer, hosted, missingData, noGraphics };
   // Names after the command run only those checks.
   const only = process.argv.slice(2);
   const chosen = Object.entries(checks).filter(([name]) => !only.length || only.includes(name));

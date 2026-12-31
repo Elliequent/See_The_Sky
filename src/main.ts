@@ -1,17 +1,18 @@
 import '@fontsource-variable/instrument-sans';
 import './style.css';
 import { accentFor } from './accent.ts';
-import type { Away, AwayGlow, FarPlace } from './away.ts';
+import type { Away, AwayGlow, AwaySet, FarPlace } from './away.ts';
 import type { StarSet } from './catalogue.ts';
 import {
-  SUGGESTED, canVisit, describe, describePatch, distanceFromEarth, distanceTo, edgeFrom, homeText, search, seedOf, starAt, statusText, surprise, titleOf,
+  SUGGESTED, canVisit, describe, describePatch, distanceFromEarth, distanceTo, edgeFrom, homeText, isCore, search, seedOf, starAt, statusText, surprise, titleOf,
 } from './explore.ts';
 import type { GlowState, Refusal, Star } from './explore.ts';
+import { CORE, coreGlow, coreSky, coreStars, holeFrom, holeRadius, shownMag } from './core-sky.ts';
 import { GlowMaker } from './glow-maker.ts';
 import { StarStore } from './loader.ts';
 import { MILKY_WAY_PATCH, SURROUNDS, lookOf, patchesFrom } from './objects.ts';
 import type { Landmark, Objects, Patch } from './objects.ts';
-import { dragView, faceDirection, frameFor, landingView, normalise, opposite, zoomView } from './observer.ts';
+import { CLOSEST, dragView, faceDirection, frameFor, landingView, normalise, opposite, raise, toHorizon, zoomView } from './observer.ts';
 import type { Frame, Vec3, View } from './observer.ts';
 import { createPlaces } from './places.ts';
 import { SkyRenderer } from './render.ts';
@@ -44,6 +45,18 @@ const CLEAR = 6.5;
 const LANDING = 2600;
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 
+/** The black hole stands this high on arrival, so that the ground shows with it, and closer up than elsewhere. */
+const HOLE_HEIGHT = 24;
+const AT_HOLE = { altitude: 13, fov: 34 };
+/** The closest zoom beside the black hole. */
+const HOLE_CLOSEST = 5;
+/** Eyes at the core are used to a bright sky, so its stars look fainter than they would in the dark. */
+const CORE_EYES = { shown: shownMag, dimmed: 5.6 };
+/** The simulated stars at the core are always these. */
+const CORE_SEED = 301;
+/** The usual zoom. */
+const FOV = 70;
+
 /** What the details panel is about. */
 interface Selection {
   /** Where it is in the sky, or null for a note about the whole sky. */
@@ -52,6 +65,8 @@ interface Selection {
   size: number;
   /** Where "Go to this star" leads. */
   star: Star | null;
+  /** True for the black hole, which stands out without a ring. */
+  bare?: boolean;
 }
 
 function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
@@ -61,7 +76,9 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
   /** The galaxy you are in, if it isn't ours. */
   let galaxy: { id: string; name: string } | null = null;
   let frame = frameFor(seedOf(sun));
-  let view: View = { azimuth: 0, altitude: 21, fov: 70 };
+  /** The black hole, if you are beside it: which way, and how many Earth-Sun distances off. */
+  let hole: { dir: Vec3; away: number } | null = null;
+  let view: View = { azimuth: 0, altitude: 21, fov: FOV };
   let sky: Sky = computeSky(homeSky, host, dust);
   let selected: Selection | null = null;
   let trip = new AbortController();
@@ -102,7 +119,7 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
 
   function placeMarker() {
     const at = selected === null ? null : selected.dir ? renderer.project(selected.dir) : { x: innerWidth / 2, y: innerHeight * 0.25 };
-    const ringed = selected !== null && selected.dir !== null && selected.size < SURROUNDS;
+    const ringed = selected !== null && selected.dir !== null && !selected.bare && selected.size < SURROUNDS;
     $('marker').hidden = !at || !ringed;
     // The note waits until you are down, or it would slide across the screen.
     const landing = 'landing' in document.body.dataset;
@@ -112,7 +129,8 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
       const radius = ringed ? Math.max(17, Math.min(renderer.pixels(selected!.size) + 6, Math.min(innerWidth, innerHeight) / 6)) : 0;
       $('marker').style.setProperty('--size', `${2 * radius}px`);
       $('marker').style.translate = `${at.x}px ${at.y}px`;
-      placeDetails(at, radius);
+      // Beside the glowing gas, not over it.
+      placeDetails(at, selected!.bare ? Math.min(3 * renderer.pixels(selected!.size), innerHeight / 4) : radius);
     }
     placeEdge();
   }
@@ -250,6 +268,22 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
     });
   }
 
+  /** Turns to the black hole you are beside. */
+  function faceHole() {
+    const at = toHorizon(frame, hole!.dir);
+    if (at.altitude < HOLE_HEIGHT - 1) setHorizon(raise(frame, hole!.dir, HOLE_HEIGHT - at.altitude));
+    look({ ...AT_HOLE, altitude: toHorizon(frame, hole!.dir).altitude - HOLE_HEIGHT + AT_HOLE.altitude, azimuth: toHorizon(frame, hole!.dir).azimuth });
+  }
+
+  function selectHole() {
+    show({ dir: hole!.dir, size: holeRadius(hole!.away), star: null, bare: true }, {
+      name: "Our galaxy's black hole",
+      here: `${Math.round(hole!.away)} times the Earth–Sun distance away`,
+      note: 'Its gravity bends the light of the stars behind it. The ring of hot gas is real, but it shines mostly in radio waves, so your eyes would not see it like this.',
+      source: 'Mass and distance: GRAVITY Collaboration (2022).',
+    });
+  }
+
   function select(s: Star | null) {
     const chosen: Selection | null = s && { dir: directionTo(s), size: 0, star: s };
     show(chosen);
@@ -271,7 +305,8 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
 
   function setHorizon(next: Frame) {
     frame = next;
-    renderer.setSky(sky, frame);
+    renderer.setSky(sky, frame, hole ? CORE_EYES : undefined);
+    renderer.setHole(hole && { dir: hole.dir, radius: holeRadius(hole.away) });
     placeMarker();
   }
 
@@ -324,11 +359,31 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
     }, () => visit(s, landmark));
   }
 
+  /** Beside the black hole. Its stars are made here, from measurements of how crowded they are. */
+  async function visitCore(l: Landmark) {
+    leave();
+    await travel('the galactic core', async (signal) => {
+      const stars = coreStars(await store.core(), CORE_SEED);
+      const next = coreSky(stars);
+      signal.throwIfAborted();
+      return () => {
+        galaxy = null;
+        arrive(starAt(stars, 0), next, coreGlow());
+        faceHole();
+        show({ dir: hole!.dir, size: holeRadius(hole!.away), star: null, bare: true }, { name: l.name, note: l.note, source: l.source });
+      };
+    }, () => visitCore(l));
+  }
+
   /** Something to look towards from wherever you are, if you are in our galaxy. */
   function lookTowards(l: Landmark) {
-    if (galaxy) return visit(sun, l);
+    if (galaxy || (hole && l.id !== 'sgra')) return visit(sun, l);
     leave();
     say('');
+    if (hole) {
+      faceHole();
+      return selectHole();
+    }
     showLandmark(l);
   }
 
@@ -363,7 +418,7 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
   const places = createPlaces({
     menu: $('menu'), button: $('places'), canvas, sun, stars: store.everywhere,
     state: () => ({ landmarks: objects?.landmarks ?? null, failed: objectsFailed, away, awayFailed, host }),
-    go: (star, l) => void (star ? visit(star, l) : lookTowards(l!)),
+    go: (star, l) => void (star?.source === CORE ? visitCore(l!) : star ? visit(star, l) : lookTowards(l!)),
     goAway: visitAway,
     retry: () => {
       showObjects();
@@ -375,7 +430,8 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
   /** Nebulae and galaxies. If they could not be loaded, every arrival tries again. */
   function showObjects() {
     const draw = () => {
-      patches = patchesFrom(objects!.patches, galaxy?.name ?? null);
+      // At the core, nebulae are lost behind thick dust and a bright sky.
+      patches = hole ? [] : patchesFrom(objects!.patches, galaxy?.name ?? null);
       renderer.setPatches(patches.map((p) => lookOf(p, host.pos, dust)));
     };
     if (objects) return draw();
@@ -404,13 +460,16 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
     }).then(() => places.refresh());
   }
 
-  function arrive(s: Star, next: Sky, ready?: AwayGlow) {
+  function arrive(s: Star, next: Sky, ready?: AwayGlow | Float32Array) {
     host = s;
+    if (hole) look({ ...view, fov: FOV });
+    hole = isCore(s) ? holeFrom(next.sources[0] as AwaySet) : null;
     sky = next;
     say('');
-    $('place').textContent = galaxy?.name ?? titleOf(s);
+    $('place').textContent = galaxy?.name ?? (hole ? 'The galactic core' : titleOf(s));
     $('distance').textContent = isSun(s) ? 'The sky from Earth' : `${distanceFromEarth(s)} from Earth`;
-    showNumber(s, $('number'), () => host === s);
+    if (hole) $('number').textContent = `Beside the star ${s.name}`;
+    else showNumber(s, $('number'), () => host === s);
     document.documentElement.style.setProperty('--star', accentFor(s.colourIndex));
     renderer.setGlow(ready ?? null);
     showGlow(ready ? 'shown' : 'working');
@@ -439,6 +498,17 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
     setHorizon(frameFor(seedOf(s)));
   }
 
+  /** Zooms on the middle. Beside the black hole it zooms on that, if it is in view. */
+  function zoomed(wheelDelta: number): View {
+    const next = zoomView(view, wheelDelta, hole ? HOLE_CLOSEST : CLOSEST);
+    if (!hole || !renderer.project(hole.dir)) return next;
+    const at = toHorizon(frame, hole.dir);
+    // The closer you look, the nearer it comes to the middle.
+    const kept = (next.fov / view.fov) ** 1.5;
+    const aside = ((view.azimuth - at.azimuth + 540) % 360) - 180;
+    return { ...next, azimuth: (at.azimuth + aside * kept + 360) % 360, altitude: Math.max(-10, Math.min(90, at.altitude + (view.altitude - at.altitude) * kept)) };
+  }
+
   // Looking around. Two pointers pinch to zoom.
   const pointers = new Map<number, { x: number; y: number }>();
   let travelled = 0;
@@ -465,10 +535,11 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
     last.y = e.clientY;
     travelled += Math.hypot(dx, dy);
     if (pointers.size === 1) look(dragView(view, dx, dy, canvas.clientHeight));
-    else if (pointers.size === 2) look(zoomView(view, (before - spread()) * 4));
+    else if (pointers.size === 2) look(zoomed((before - spread()) * 4));
   });
   canvas.addEventListener('pointerup', (e) => {
     if (!isClick || travelled >= 5) return;
+    if (renderer.pickHole(e.clientX, e.clientY)) return selectHole();
     const k = renderer.pick(e.clientX, e.clientY);
     // Stars come first, because they stand in front of the nebulae.
     const patch = k === null ? renderer.pickPatch(e.clientX, e.clientY) : null;
@@ -478,7 +549,7 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
   canvas.addEventListener('lostpointercapture', (e) => pointers.delete(e.pointerId));
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
-    look(zoomView(view, e.deltaMode === 1 ? e.deltaY * 30 : e.deltaY));
+    look(zoomed(e.deltaMode === 1 ? e.deltaY * 30 : e.deltaY));
   }, { passive: false });
   addEventListener('resize', () => requestAnimationFrame(placeMarker));
   $('more').addEventListener('toggle', placeMarker);
@@ -496,9 +567,9 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
       ArrowRight: () => dragView(view, -step, 0, canvas.clientHeight),
       ArrowUp: () => dragView(view, 0, step, canvas.clientHeight),
       ArrowDown: () => dragView(view, 0, -step, canvas.clientHeight),
-      '+': () => zoomView(view, -150),
-      '=': () => zoomView(view, -150),
-      '-': () => zoomView(view, 150),
+      '+': () => zoomed(-150),
+      '=': () => zoomed(-150),
+      '-': () => zoomed(150),
     };
     if (moves[e.key]) {
       e.preventDefault();

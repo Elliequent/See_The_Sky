@@ -2,6 +2,7 @@ import type { AwayGlow } from './away.ts';
 import {
   AdditiveBlending, BufferAttribute, BufferGeometry, Color, PerspectiveCamera, Points, Scene, ShaderMaterial, Vector3, WebGLRenderer,
 } from 'three';
+import { BlackHole } from './black-hole.ts';
 import { Ground } from './ground.ts';
 import { canPointAt } from './objects.ts';
 import type { PatchLook } from './objects.ts';
@@ -46,6 +47,13 @@ void main() {
   gl_FragColor = vec4(colour * min(1.0, core * 1.3 + glow) * vAlpha, 1.0);
 }`;
 
+/** What eyes make of a sky: the magnitude each star looks like, and how much fainter its light on the ground seems. */
+export interface Eyes {
+  shown: (mag: number) => number;
+  dimmed: number;
+}
+const DARK: Eyes = { shown: (mag) => mag, dimmed: 0 };
+
 /** Draws the sky. World axes: x east, y up, z south. */
 export class SkyRenderer {
   private readonly canvas: HTMLCanvasElement;
@@ -57,6 +65,9 @@ export class SkyRenderer {
   private readonly pixelRatio = { value: 1 };
   private frame: Frame = { up: [0, 1, 0], north: [0, 0, -1], east: [1, 0, 0] };
   private sky: Sky | null = null;
+  private eyes = DARK;
+  private readonly blackHole = new BlackHole();
+  private hole: { dir: Vec3; radius: number } | null = null;
   private looks: PatchLook[] = [];
   private queued = false;
   private ground: Ground | null = null;
@@ -80,7 +91,7 @@ export class SkyRenderer {
       depthWrite: false,
     }));
     stars.frustumCulled = false;
-    this.scene.add(this.soft.mesh, stars);
+    this.scene.add(this.soft.mesh, stars, this.blackHole.mesh);
 
     // Graphics can reset, for example when a computer sleeps. Nothing else would ask for a redraw.
     canvas.addEventListener('webglcontextrestored', () => this.draw());
@@ -88,8 +99,9 @@ export class SkyRenderer {
     this.resize();
   }
 
-  setSky(sky: Sky, frame: Frame): void {
+  setSky(sky: Sky, frame: Frame, eyes = DARK): void {
     this.sky = sky;
+    this.eyes = eyes;
     this.frame = frame;
     const position = new Float32Array(sky.count * 3);
     const tint = new Float32Array(sky.count * 3);
@@ -97,7 +109,7 @@ export class SkyRenderer {
     const alpha = new Float32Array(sky.count);
     for (let k = 0; k < sky.count; k++) {
       position.set(this.toWorld([sky.dir[k * 3], sky.dir[k * 3 + 1], sky.dir[k * 3 + 2]]), k * 3);
-      const mag = sky.mag[k];
+      const mag = eyes.shown(sky.mag[k]);
       ({ size: size[k], alpha: alpha[k] } = starLook(mag));
       // The eye sees little colour in faint stars.
       const pale = 0.6 * Math.min(1, Math.max(0, (mag - 1.5) / 5));
@@ -113,6 +125,21 @@ export class SkyRenderer {
     this.geometry.setAttribute('size', new BufferAttribute(size, 1));
     this.geometry.setAttribute('alpha', new BufferAttribute(alpha, 1));
     this.draw();
+  }
+
+  /** A black hole in a direction (catalogue axes), so many radians from its middle to its edge, or none. */
+  setHole(hole: { dir: Vec3; radius: number } | null): void {
+    this.hole = hole;
+    if (hole) this.blackHole.place(new Vector3(...this.toWorld(hole.dir)), hole.radius);
+    else this.blackHole.hide();
+    this.draw();
+  }
+
+  /** Whether a point on the canvas is on the black hole, or on the bright gas close round it. */
+  pickHole(px: number, py: number): boolean {
+    if (!this.hole) return false;
+    const at = this.project(this.hole.dir);
+    return at !== null && Math.hypot(at.x - px, at.y - py) <= Math.max(PICK_RADIUS, 1.4 * this.pixels(this.hole.radius));
   }
 
   /** The glow for this place, or null to take the old one away. */
@@ -151,7 +178,7 @@ export class SkyRenderer {
     if (!this.sky) return;
     const { count, dir, mag, colourIndex } = this.sky;
     for (let k = 0; k < count; k++) {
-      const weight = Math.min(0.12, 0.004 * 10 ** (-0.4 * mag[k]));
+      const weight = Math.min(0.12, 0.004 * 10 ** (-0.4 * (mag[k] + this.eyes.dimmed)));
       // Fainter stars add nothing to notice.
       if (weight < 1e-5) continue;
       yield { dir: this.toWorld([dir[k * 3], dir[k * 3 + 1], dir[k * 3 + 2]]), colour: starColour(colourIndex[k]).map((v) => v ** (1 / 2.2)) as Vec3, weight };
@@ -210,7 +237,11 @@ export class SkyRenderer {
     const { count, dir } = this.sky;
     let best: number | null = null;
     let nearest = PICK_RADIUS;
+    // Most stars are nowhere near, which is quick to tell.
+    const [x, y, z] = this.toCatalogue(this.under(px, py));
+    const close = Math.cos(Math.min(1, (2 * PICK_RADIUS * this.camera.fov * DEG) / this.canvas.clientHeight));
     for (let k = 0; k < count; k++) {
+      if (dir[k * 3] * x + dir[k * 3 + 1] * y + dir[k * 3 + 2] * z < close) continue;
       const p = this.project([dir[k * 3], dir[k * 3 + 1], dir[k * 3 + 2]]);
       if (!p) continue;
       const away = Math.hypot(p.x - px, p.y - py);
@@ -222,6 +253,11 @@ export class SkyRenderer {
     return best;
   }
 
+  /** The direction (world axes) of a point on the canvas. */
+  private under(px: number, py: number): Vector3 {
+    return new Vector3((px / this.canvas.clientWidth) * 2 - 1, 1 - (py / this.canvas.clientHeight) * 2, 0.5).unproject(this.camera).normalize();
+  }
+
   /** The inverse of toWorld. */
   private toCatalogue(w: Vector3): Vec3 {
     const { east, up, north } = this.frame;
@@ -230,7 +266,7 @@ export class SkyRenderer {
 
   /** The smallest nebula or galaxy at a point on the canvas, as its place in the last setPatches. */
   pickPatch(px: number, py: number): number | null {
-    const w = new Vector3((px / this.canvas.clientWidth) * 2 - 1, 1 - (py / this.canvas.clientHeight) * 2, 0.5).unproject(this.camera).normalize();
+    const w = this.under(px, py);
     if (this.covered(w)) return null;
     const d = this.toCatalogue(w);
     const slack = (PICK_RADIUS / this.canvas.clientHeight) * this.camera.fov * DEG;

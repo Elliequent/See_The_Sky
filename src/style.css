@@ -131,7 +131,7 @@ body.places-open :is(.where, #details, #marker, #edge, #more) { visibility: hidd
 
 /* Always visible: how much of this sky is real. */
 #truth { position: fixed; top: var(--gap); right: var(--gap); max-width: 310px; text-align: right; font-size: 14px; color: var(--ink); text-shadow: 0 0 8px #000, 0 0 4px #000, 0 0 2px #000; pointer-events: none; }
-#simulated { font-size: 16px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+#simulated { width: fit-content; margin-left: auto; font-size: 16px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
 #rest { font-size: 15px; }
 #status { text-wrap: balance; }
 #more { pointer-events: auto; }
@@ -178,6 +178,7 @@ summary::-webkit-details-marker { display: none; }
   .where { bottom: 126px; }
   h1 { font-size: 36px; }
   #truth { left: var(--gap); max-width: none; text-align: left; }
+  #simulated { margin-left: 0; }
   #details { width: 270px; }
   #details h2 { font-size: 21px; }
 }
@@ -208,6 +209,7 @@ summary::-webkit-details-marker { display: none; }
   body.places-open :is(#rest, #status) { visibility: hidden; }
   .where { right: 52%; align-items: flex-start; text-align: left; }
   #truth { left: var(--gap); right: auto; max-width: 43%; text-align: left; }
+  #simulated { margin-left: 0; }
   #details { width: min(270px, 48vw); }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

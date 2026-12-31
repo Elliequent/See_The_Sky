@@ -58,7 +58,7 @@ export function opposite({ up, north, east }: Frame): Frame {
 }
 
 /** Tips the horizon so that a direction stands higher, at the same bearing. */
-function raise(f: Frame, d: Vec3, degrees: number): Frame {
+export function raise(f: Frame, d: Vec3, degrees: number): Frame {
   const { up } = f;
   const level = dot(d, up);
   const flat = normalise([d[0] - level * up[0], d[1] - level * up[1], d[2] - level * up[2]]);
@@ -89,8 +89,11 @@ export function dragView(v: View, dx: number, dy: number, heightPx: number): Vie
   };
 }
 
-export function zoomView(v: View, wheelDelta: number): View {
-  return { ...v, fov: clamp(v.fov * Math.exp(wheelDelta * 0.001), 20, 100) };
+/** The closest you can zoom, in degrees from top to bottom. */
+export const CLOSEST = 20;
+
+export function zoomView(v: View, wheelDelta: number, closest = CLOSEST): View {
+  return { ...v, fov: clamp(v.fov * Math.exp(wheelDelta * 0.001), closest, 100) };
 }
 
 /**
