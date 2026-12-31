@@ -82,7 +82,7 @@ export function slicesToFetch(files: string[], pass = 0): Range[] {
 }
 
 /** Runs one queued job on the archive and returns its answer. */
-async function runJob(query: string): Promise<string> {
+export async function runJob(query: string): Promise<string> {
   const signal = () => AbortSignal.timeout(60_000);
   const created = await fetch(ARCHIVE, {
     method: 'POST',
@@ -114,7 +114,7 @@ async function runJob(query: string): Promise<string> {
   }
 }
 
-async function save(path: string, data: string | Uint8Array) {
+export async function save(path: string, data: string | Uint8Array) {
   await writeFile(`${path}.part`, data);
   await rename(`${path}.part`, path);
 }
@@ -133,7 +133,7 @@ async function fetchSlice([from, to]: Range): Promise<void> {
   await save(join(GAIA_DIR, `${from}-${to}.csv.gz`), await promisify(gzip)(csv));
 }
 
-async function withRetries(work: () => Promise<void>, name: string): Promise<boolean> {
+export async function withRetries(work: () => Promise<void>, name: string): Promise<boolean> {
   for (let attempt = 0; ; attempt++) {
     try {
       await work();

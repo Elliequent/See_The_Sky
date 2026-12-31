@@ -4,6 +4,7 @@ import type { Catalogue } from '../src/catalogue.ts';
 import * as explore from '../src/explore.ts';
 import { SUGGESTED, canVisit, edgeDirection, seedOf, starAt, surprise, titleOf } from '../src/explore.ts';
 import type { Patch } from '../src/objects.ts';
+import type { AwaySet } from '../src/away.ts';
 import { computeSky } from '../src/sky.ts';
 import { evenDust, indexOf, makeCatalogue, realCatalogue } from './helpers.ts';
 
@@ -165,5 +166,53 @@ describe('what the screen says', () => {
     expect(homeText(real, 0)).toMatch(/You are home/);
     expect(homeText(real, indexOf(real, 'Sirius'))).toMatch(/visible.*magnitude 2\.0/);
     expect(homeText(real, indexOf(real, 'Betelgeuse'))).toMatch(/too faint/);
+  });
+});
+
+describe('in another galaxy', () => {
+  const set: AwaySet = {
+    id: 'away/lmc-bar', count: 3, x: Float64Array.of(0, 5, 0), y: Float64Array.of(0, 0, 8), z: Float64Array.of(-49_000, -49_000, -49_000),
+    absMag: Float32Array.of(0, -1, 1), colourIndex: Float32Array.of(0.5, 0.5, 0.5), distError: new Float32Array(3).fill(NaN),
+    simulated: Uint8Array.of(0, 0, 1), ids: BigUint64Array.of(4657000000000000001n, 4657000000000000002n, 0n),
+  };
+  const [host, known, invented] = [0, 1, 2].map((row) => starAt(set, row));
+  const sky = computeSky([set], host, clear);
+
+  test('says how much is simulated, and nothing about our map', () => {
+    expect(explore.statusText(host, sky, 'shown', true)).toEqual({
+      status: 'Partly simulated sky, with its glow and colours turned up.',
+      simulated: 'Simulated stars: 50%', rest: 'The other 50% are real, at estimated depths.',
+      notes: [
+        'The stars are placed at estimated depths, so their patterns are not the true ones.',
+        'Dust in this galaxy is taken to be the same everywhere, because it has not been mapped in depth.',
+      ],
+    });
+  });
+  test('says when the glow is drawn, and where Hubble stopped', () => {
+    const notes = (id: string) => explore.statusText(starAt({ ...set, id }, 0), sky, 'shown', true).notes.join(' ');
+    const [drawn, stopped] = ['The glow is drawn from this galaxy\'s published shape and brightness, without its spiral arms.', 'Hubble\'s pictures end not far from here, so some fainter stars on one side are missing.'];
+    expect(notes('away/lmc-bar')).not.toMatch(/Hubble|drawn/);
+    expect(notes('away/m31-cloud')).toContain(drawn);
+    expect(notes('away/m31-cloud')).not.toContain('Hubble');
+    expect(notes('away/m33-disc')).toContain(drawn);
+    expect(notes('away/m33-disc')).toContain(stopped);
+  });
+  test('tells real stars from simulated ones', () => {
+    expect(explore.describe(host, known, clear)).toMatchObject({ source: 'Real star, estimated depth', fromHere: '16.3 light-years' });
+    expect(explore.describe(host, invented, clear).source).toBe('Simulated star');
+    expect([titleOf(known), titleOf(invented)]).toEqual(['Unnamed star', 'Simulated star']);
+    expect([known.away?.number, invented.away?.number]).toEqual(['Gaia DR4 4657000000000000002', '']);
+  });
+  test('says which survey recorded a star without a number', () => {
+    const only = (id: string) => starAt({ ...set, id, ids: BigUint64Array.of(12n, 0n, 0n) } as AwaySet, 0).away!.number;
+    expect([only('away/m33-heart'), only('away/m31-arm')]).toEqual(['Hubble PHATTER survey', 'Hubble PHAST survey']);
+  });
+  test('its stars cannot be visited one by one', () => expect(canVisit(known)).toBe('other-galaxy'));
+  test('is not at the edge of our map', () => {
+    expect(explore.edgeFrom(host)).toBeNull();
+    expect(explore.edgeFrom(starAt(makeCatalogue({ pos: [900, 0, 0] }), 1))).toEqual([1, 0, 0]);
+  });
+  test('looking home is too far to see the Sun', () => {
+    expect(explore.homeText(host, starAt(real, 0), clear)).toMatch(/^You are facing the Sun, but it is too faint to see from here/);
   });
 });

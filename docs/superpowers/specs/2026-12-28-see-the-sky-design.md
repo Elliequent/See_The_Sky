@@ -120,7 +120,7 @@ Each stage ends with something usable.
 1. **First sky:** Hipparcos stars, horizon, look around, search, change star.
 2. **Full Milky Way neighbourhood:** Gaia data, block loading, dust, the edge.
 3. **Soft light and Places:** Milky Way glow, nebulae, nearby galaxies as objects, and the star map. See [stage 3 design](2026-12-30-stage-3-soft-light-design.md).
-4. **Other galaxies:** Large Magellanic Cloud, then Andromeda, with labels.
+4. **Other galaxies:** nearby galaxies only, with labels and at most 50% simulated stars. See [stage 4 design](2026-12-31-stage-4-other-galaxies-design.md), which replaces the notes on other galaxies and the galactic centre here once approved.
 
 ## Ideas for later stages
 

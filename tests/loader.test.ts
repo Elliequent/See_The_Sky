@@ -3,6 +3,9 @@ import { describe, expect, test } from 'vitest';
 import { blocksFor, encodeBlock } from '../src/blocks.ts';
 import { encode } from '../src/catalogue.ts';
 import { encodeDust } from '../src/dust.ts';
+import { encodeAway, encodeGlow } from '../src/away.ts';
+import type { AwaySet } from '../src/away.ts';
+import { MAP_HEIGHT, MAP_WIDTH } from '../src/glow.ts';
 import { StarStore, unpack } from '../src/loader.ts';
 import type { Vec3 } from '../src/observer.ts';
 import { evenDust, makeCatalogue } from './helpers.ts';
@@ -120,5 +123,38 @@ describe('loading the extras', () => {
     await expect(store.glowFile()).rejects.toThrow('glow.bin: 404');
     broken = false;
     expect(new Uint8Array(await store.glowFile())).toEqual(boxes);
+  });
+});
+
+describe('loading a place in another galaxy', () => {
+  const stars = (): AwaySet => ({
+    id: 'away/x', count: 1, x: Float64Array.of(5e4), y: Float64Array.of(0), z: Float64Array.of(0), absMag: Float32Array.of(1), colourIndex: Float32Array.of(0.5),
+    distError: Float32Array.of(NaN), simulated: Uint8Array.of(0), ids: BigUint64Array.of(7n),
+  });
+  const light = () => gzipSync(new Uint8Array(encodeGlow({
+    glow: new Uint16Array(3 * MAP_WIDTH * MAP_HEIGHT).fill(9),
+    portrait: { dir: [1, 0, 0], right: [0, 1, 0], up: [0, 0, 1], half: 0.3, side: 2, light: new Uint16Array(12).fill(5) },
+  })));
+  const files = { 'away/x.bin': () => new Response(encodeAway(stars())), 'away/x.glow.bin': () => new Response(light()) };
+
+  test('gives its stars and its glow together', async () => {
+    const { asked, fetcher } = server([], files);
+    const found = await new StarStore('data/', fetcher).awaySky('x', quiet());
+    expect([...found.stars.ids]).toEqual([7n]);
+    expect(found.glow.portrait).toMatchObject({ dir: [1, 0, 0], half: 0.3, side: 2 });
+    expect(found.glow.glow[100]).toBe(9);
+    expect(asked.sort()).toEqual(['away/x.bin', 'away/x.glow.bin']);
+  });
+  test.each(['away/x.bin', 'away/x.glow.bin'])('fails if %s is missing or cut short', async (path) => {
+    const missing = server([], { ...files, [path]: () => new Response('no', { status: 404 }) });
+    await expect(new StarStore('data/', missing.fetcher).awaySky('x', quiet())).rejects.toThrow('404');
+    const cut = server([], { ...files, [path]: () => new Response(new Uint8Array(200)) });
+    await expect(new StarStore('data/', cut.fetcher).awaySky('x', quiet())).rejects.toThrow('damaged');
+  });
+  test('an abandoned trip gives nothing', async () => {
+    const leaving = new AbortController();
+    const trip = new StarStore('data/', server([], files).fetcher).awaySky('x', leaving.signal);
+    leaving.abort();
+    await expect(trip).rejects.toThrow(/abort/i);
   });
 });

@@ -1,6 +1,10 @@
 import { describe, expect, test } from 'vitest';
 import type { Vec3 } from '../src/observer.ts';
-import { mapPoint } from '../src/places.ts';
+import { GALACTIC_CENTRE } from '../scripts/galaxy-glow.ts';
+import { GALAXIES } from '../scripts/galaxies.ts';
+import { towards } from '../scripts/galaxy-maths.ts';
+import { MILKY_WAY_PATCH } from '../src/objects.ts';
+import { localPoint, mapPoint } from '../src/places.ts';
 
 /** From galactic axes (centre, direction of rotation, north) to the catalogue's. */
 const fromGalactic = ([x, y, z]: Vec3): Vec3 => [
@@ -24,5 +28,23 @@ describe('the map of places', () => {
     expect(at(0, 250, 700).x).toBeCloseTo(-0.5, 6);
     expect(at(0, 0, 700).x).toBeCloseTo(0, 6);
     expect(at(-1210, 0, 0).y).toBeCloseTo(-1, 6);
+  });
+});
+
+describe('the map of galaxies', () => {
+  const at = (id: string) => {
+    const g = GALAXIES.find((x) => x.id === id)!;
+    return localPoint(towards(g.ra, g.dec).map((v) => v * g.distance) as Vec3);
+  };
+  const apart = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
+  test('has the middle of our galaxy in the middle, in the true direction from the Sun', () => {
+    MILKY_WAY_PATCH.pos.forEach((v, k) => expect(Math.abs(v - GALACTIC_CENTRE[k])).toBeLessThan(0.1));
+    expect(localPoint(MILKY_WAY_PATCH.pos)).toEqual({ x: 0, y: 0 });
+  });
+  test('has Andromeda and Triangulum far out, and the Clouds close by', () => {
+    for (const id of ['m31', 'm33']) expect(Math.hypot(at(id).x, at(id).y), id).toBeGreaterThan(0.75);
+    for (const id of ['lmc', 'smc']) expect(Math.hypot(at(id).x, at(id).y), id).toBeLessThan(0.3);
+    expect(apart(at('m31'), at('m33'))).toBeGreaterThan(0.1);
+    expect(apart(at('lmc'), at('smc'))).toBeGreaterThan(0.05);
   });
 });

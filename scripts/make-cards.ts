@@ -60,7 +60,12 @@ try {
   };
   const pages = await Promise.all([open(), open(), open()]);
   const landmarks: { id: string; group: string; pos: unknown }[] = await pages[0].evaluate(async () => (await (await fetch('/data/objects.json')).json()).landmarks);
-  const queue = [{ id: 'sun', group: 'stars', pos: null }, ...landmarks];
+  const far: { id: string }[] = await pages[0].evaluate(async () => (await (await fetch('/data/away/index.json')).json()).places);
+  // Names after the command retake only those pictures.
+  const only = process.argv.slice(2);
+  const queue = [{ id: 'sun', group: 'stars', pos: null }, ...landmarks, ...far.map(({ id }) => ({ id, group: 'galaxies', pos: true }))]
+    .filter(({ id }) => !only.length || only.includes(id));
+  const count = queue.length;
   let total = 0;
   await Promise.all(pages.map(async (page) => {
     for (let l = queue.shift(); l; l = queue.shift()) {
@@ -68,7 +73,7 @@ try {
       total += size;
     }
   }));
-  console.log(`${landmarks.length + 1} pictures, ${Math.round(total / 1000)} KB`);
+  console.log(`${count} pictures, ${Math.round(total / 1000)} KB`);
 } finally {
   await browser.close();
   await server.close();

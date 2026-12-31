@@ -1,3 +1,4 @@
+import { originOf, shareText, simulatedShare } from './away.ts';
 import { NO_DISTANCE } from './catalogue.ts';
 import type { Catalogue, StarRef, StarSet } from './catalogue.ts';
 import { dimming } from './dust.ts';
@@ -19,7 +20,7 @@ export const SUGGESTED = [
   'Sol', 'Rigil Kentaurus', 'Sirius', 'Vega', 'Polaris', 'Alcyone', 'Betelgeuse', 'Rigel', 'Antares', 'Deneb',
 ];
 
-export type Refusal = 'too-far' | 'too-uncertain' | 'no-distance';
+export type Refusal = 'too-far' | 'too-uncertain' | 'no-distance' | 'other-galaxy';
 
 /** One star, wherever it is filed. */
 export interface Star extends StarRef {
@@ -32,10 +33,16 @@ export interface Star extends StarRef {
   absMag: number;
   colourIndex: number;
   distError: number;
+  /** Only for a star in another galaxy. */
+  away?: { simulated: boolean; number: string };
 }
 
+export const isAway = (s: Star) => s.away !== undefined;
+
 export function starAt(set: StarSet, row: number): Star {
+  const away = originOf(set, row);
   return {
+    ...(away && { away }),
     source: set.id,
     row,
     name: set.names?.[row].name ?? null,
@@ -59,6 +66,7 @@ const fromSun = (s: Star) => Math.hypot(...s.pos);
 const between = (a: Star, b: Star) => Math.hypot(a.pos[0] - b.pos[0], a.pos[1] - b.pos[1], a.pos[2] - b.pos[2]);
 
 export function canVisit(s: Star): true | Refusal {
+  if (isAway(s)) return 'other-galaxy';
   if (!s.hasDistance) return 'no-distance';
   if (fromSun(s) > EDGE_PC) return 'too-far';
   if (s.distError > MAX_ERROR) return 'too-uncertain';
@@ -70,6 +78,9 @@ export function edgeDirection(host: Vec3): Vec3 | null {
   const pc = Math.hypot(...host);
   return pc < EDGE_ZONE_PC ? null : [host[0] / pc, host[1] / pc, host[2] / pc];
 }
+
+/** The same for whoever is standing by a star. Another galaxy is not on our map at all. */
+export const edgeFrom = (host: Star) => (isAway(host) ? null : edgeDirection(host.pos));
 
 function magnitudeFrom(host: Star, s: Star, dust: Dust): number {
   return s.hasDistance ? apparentMag(s.absMag, between(host, s)) + dimming(dust, host.pos, s.pos) : s.absMag;
@@ -115,7 +126,22 @@ export function surprise(c: Catalogue, random: () => number): number {
 
 export type GlowState = 'working' | 'shown' | 'failed';
 
-export function statusText(host: Star, sky: Sky, glow: GlowState, objectsLoaded: boolean): { status: string; simulated: string; notes: string[] } {
+export function statusText(host: Star, sky: Sky, glow: GlowState, objectsLoaded: boolean): { status: string; simulated: string; rest: string | null; notes: string[] } {
+  const { headline: simulated, rest } = shareText(simulatedShare(sky), isAway(host));
+  const complete = (status: string) => (objectsLoaded ? status : `${status} Nebulae and galaxies could not be loaded.`);
+  if (isAway(host)) {
+    const drawn = !/^away\/[ls]mc-/.test(host.source);
+    return {
+      status: complete('Partly simulated sky, with its glow and colours turned up.'), simulated, rest,
+      notes: [
+        'The stars are placed at estimated depths, so their patterns are not the true ones.',
+        'Dust in this galaxy is taken to be the same everywhere, because it has not been mapped in depth.',
+        ...(drawn ? ['The glow is drawn from this galaxy\'s published shape and brightness, without its spiral arms.'] : []),
+        // Both places in Triangulum are near a side of the area Hubble covered.
+        ...(host.source.startsWith('away/m33-') ? ['Hubble\'s pictures end not far from here, so some fainter stars on one side are missing.'] : []),
+      ],
+    };
+  }
   const home = isSun(host);
   const notes: string[] = [];
   if (!home) {
@@ -144,11 +170,7 @@ export function statusText(host: Star, sky: Sky, glow: GlowState, objectsLoaded:
     shown: `${where}, with its glow and colours turned up.`,
     failed: `${where}. The Milky Way's glow could not be loaded.`,
   }[glow];
-  return {
-    status: objectsLoaded ? status : `${status} Nebulae and galaxies could not be loaded.`,
-    simulated: 'Simulated stars: 0%',
-    notes,
-  };
+  return { status: complete(status), simulated, rest, notes };
 }
 
 export function formatDistance(pc: number): string {
@@ -165,6 +187,7 @@ function uncertainty(s: Star): string {
 }
 
 function sourceText(host: Star, s: Star): string {
+  if (s.away) return s.away.simulated ? 'Simulated star' : 'Real star, estimated depth';
   const source = s.name === null ? 'Gaia DR4 catalogue' : 'HYG, Hipparcos and Gaia catalogues';
   if (!s.hasDistance) return `Direction and brightness measured, distance unknown (${source}).`;
   if (isSun(s)) return `Position and brightness measured (${source}).`;
@@ -178,7 +201,7 @@ function sourceText(host: Star, s: Star): string {
 }
 
 /** The Sun's everyday name, a star's own name, or plainly that it has none. */
-export const titleOf = (s: Star) => (isSun(s) ? 'The Sun' : s.name ?? 'Unnamed star');
+export const titleOf = (s: Star) => (isSun(s) ? 'The Sun' : s.name ?? (s.away?.simulated ? 'Simulated star' : 'Unnamed star'));
 
 export function distanceFromEarth(s: Star): string {
   return isSun(s) ? 'this is our Sun' : s.hasDistance ? formatDistance(fromSun(s)) : 'unknown';
@@ -193,9 +216,10 @@ export function describe(host: Star, s: Star, dust: Dust) {
   };
 }
 
+export const distanceTo = (host: Star, { pos }: { pos: Vec3 }) => formatDistance(Math.hypot(pos[0] - host.pos[0], pos[1] - host.pos[1], pos[2] - host.pos[2]));
+
 export function describePatch(host: Star, p: Patch) {
-  const away = Math.hypot(p.pos[0] - host.pos[0], p.pos[1] - host.pos[1], p.pos[2] - host.pos[2]);
-  return { fromHere: formatDistance(away), fromEarth: formatDistance(Math.hypot(...p.pos)), what: p.what, source: p.source };
+  return { fromHere: distanceTo(host, p), fromEarth: formatDistance(Math.hypot(...p.pos)), what: p.what, source: p.source };
 }
 
 export function homeText(host: Star, sun: Star, dust: Dust): string {

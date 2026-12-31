@@ -536,11 +536,18 @@ async function nebulaDetails() {
   assert.deepEqual(problems, []);
 }
 
-type Spot = { id: string; group: string; name: string; note: string; pos: number[] | null; star: { name: string | null } };
+type Spot = { id: string; group: string; name: string; note: string; pos: number[] | null; star: { name: string | null } | null };
 const spots = (page: Page): Promise<Spot[]> => page.evaluate(async () => (await (await fetch('/data/objects.json')).json()).landmarks);
 type Box = { x: number; y: number; width: number; height: number };
 const overlap = (a: Box, b: Box) => a.x + a.width > b.x + 1 && b.x + b.width > a.x + 1 && a.y + a.height > b.y + 1 && b.y + b.height > a.y + 1;
 const within = (a: Box, size: { width: number; height: number }) => a.x >= 0 && a.y >= 0 && a.x + a.width <= size.width + 0.5 && a.y + a.height <= size.height + 0.5;
+type Far = { id: string; galaxy: string; name: string; note: string; simulated: number };
+const farPlaces = (page: Page): Promise<Far[]> => page.evaluate(async () => (await (await fetch('/data/away/index.json')).json()).places);
+const goFar = async (page: Page, id: string) => {
+  await page.getByRole('button', { name: 'Places', exact: true }).click();
+  await showGroup(page, 'galaxies');
+  await page.locator(`.list [data-go="${id}"]`).click();
+};
 const showGroup = (page: Page, group: string) => page.locator(`[data-group="${group}"]`).click();
 
 /** Every landmark can be reached, and says what it is without covering anything. */
@@ -551,11 +558,12 @@ async function landmarks() {
     const all = (await spots(page)).filter((_, i) => i % 2 === half);
     for (const l of all) {
       const where = `${l.id} at ${size.width}`;
+      const before = await place(page);
       await page.getByRole('button', { name: 'Places', exact: true }).click();
       await showGroup(page, l.group);
       await page.locator(`.list [data-go="${l.id}"]`).click();
       await arrived(page);
-      assert.equal(await place(page), l.star.name ?? 'Unnamed star', where);
+      assert.equal(await place(page), l.star ? l.star.name ?? 'Unnamed star' : before, where);
       assert.equal(await page.locator('#d-name').textContent(), l.name, where);
       assert.equal(await page.locator('#d-note').textContent(), l.note, where);
       const panel = (await page.locator('#details').boundingBox())!;
@@ -573,6 +581,174 @@ async function landmarks() {
   await Promise.all([0, 1].flatMap((half) => [tour({ width: 1280, height: 800 }, half), tour({ width: 390, height: 780 }, half)]));
 }
 
+/** Clicks about until something with the wanted words is chosen. */
+async function clickUntil(page: Page, box: { x: number; y: number; step: number }, found: (name: string, source: string) => boolean) {
+  for (let k = 0; k < 150; k++) {
+    await page.mouse.click(box.x + (k % 15) * box.step, box.y + Math.floor(k / 15) * box.step);
+    if (await page.locator('#details').isHidden()) continue;
+    if (found((await page.locator('#d-name').textContent())!, (await page.locator('#d-source').textContent())!)) return true;
+  }
+  return false;
+}
+
+/** Every place in another galaxy says what is real there and what isn't. */
+async function otherGalaxy() {
+  const tour = async (size: { width: number; height: number }, half: number) => {
+    const { page, problems } = await open(undefined, size);
+    await ready(page);
+    for (const p of (await farPlaces(page)).filter((_, i) => i % 2 === half)) {
+      const where = `${p.id} at ${size.width}`;
+      await goFar(page, p.id);
+      await arrived(page);
+      await glowing(page);
+      const percent = Math.ceil(100 * p.simulated - 1e-9);
+      assert.ok(percent <= 50, where);
+      assert.equal(await page.locator('#simulated').textContent(), `Simulated stars: ${percent}%`, where);
+      assert.equal(await page.locator('#rest').textContent(), `The other ${100 - percent}% are real, at estimated depths.`, where);
+      assert.equal(await page.locator('#status').textContent(), 'Partly simulated sky, with its glow and colours turned up.', where);
+      assert.equal(await page.locator('#d-name').textContent(), p.name, where);
+      assert.equal(await page.locator('#d-note').textContent(), `${p.note} The stars are placed at estimated depths, so their patterns are not the true ones.`, where);
+      assert.ok(await page.locator('#edge').isHidden(), `the edge of our map is not here: ${where}`);
+      const panel = (await page.locator('#details').boundingBox())!;
+      assert.ok(within(panel, size), `the note should be on screen: ${where}`);
+      for (const other of ['#place', '.dock', '#truth']) assert.ok(!overlap(panel, (await page.locator(other).boundingBox())!), `the note should not cover ${other}: ${where}`);
+      await snap(page, `away-${p.id}-${size.width}`);
+    }
+    assert.deepEqual(problems, []);
+  };
+  const clicks = async () => {
+    const { page, problems } = await open();
+    await ready(page);
+    await goFar(page, 'lmc-bar');
+    await arrived(page);
+    await glowing(page);
+    const area = { x: 420, y: 100, step: 24 };
+    assert.ok(await clickUntil(page, area, (name, source) => name === 'Unnamed star' && source === 'Real star, estimated depth'), 'a real star should say so');
+    assert.match((await page.locator('#d-number').textContent())!, /^Gaia DR4 \d+$/);
+    assert.ok(await page.locator('#go').isHidden(), 'only the listed places can be visited');
+    assert.equal(await page.locator('#d-refusal').textContent(), '', 'nothing about the edge of our map');
+    assert.ok(await clickUntil(page, area, (name, source) => name === 'Simulated star' && source === 'Simulated star'), 'a simulated star should say so');
+    assert.equal(await page.locator('#d-number').textContent(), '');
+    // From the quiet disc, the Milky Way is in the middle of the view on arrival.
+    await goFar(page, 'lmc-disc');
+    await arrived(page);
+    await glowing(page);
+    assert.ok(await clickUntil(page, { x: 560, y: 350, step: 11 }, (name) => name === 'The Milky Way'), 'our own galaxy should say what it is');
+    assert.match((await page.locator('#d-source').textContent())!, /published model/);
+    // The black hole is only on show from our own galaxy, so this goes home first.
+    await page.getByRole('button', { name: 'Places', exact: true }).click();
+    await showGroup(page, 'wonders');
+    await page.locator('.list [data-go="sgra"]').click();
+    await arrived(page);
+    assert.equal(await place(page), 'The Sun');
+    assert.equal(await page.locator('#d-name').textContent(), "Our galaxy's black hole");
+    assert.equal(await page.locator('#simulated').textContent(), 'Simulated stars: 0%');
+    assert.ok(await page.locator('#marker').isVisible());
+    assert.deepEqual(problems, []);
+  };
+  await Promise.all([clicks(), ...[0, 1].flatMap((half) => [tour({ width: 1280, height: 800 }, half), tour({ width: 390, height: 780 }, half)])]);
+}
+
+/** Nothing of another galaxy is left behind on leaving it. */
+async function awayAndBack() {
+  const { page, problems } = await open();
+  await ready(page);
+  await glowing(page);
+  const home = await page.locator('#sky').screenshot();
+  await goFar(page, 'lmc-tarantula');
+  await arrived(page);
+  assert.ok(!home.equals(await page.locator('#sky').screenshot()));
+  await visit(page, 'Sun');
+  await glowing(page);
+  assert.equal(await page.locator('#simulated').textContent(), 'Simulated stars: 0%');
+  assert.ok(await page.locator('#rest').isHidden());
+  assert.match((await page.locator('#status').textContent())!, /^Measured sky/);
+  // A change of mind on the way: the last choice wins, and brings its own glow.
+  await goFar(page, 'smc-heart');
+  await visit(page, 'Sirius');
+  await glowing(page);
+  await page.waitForTimeout(1500);
+  assert.equal(await place(page), 'Sirius');
+  assert.equal(await page.locator('#simulated').textContent(), 'Simulated stars: 0%');
+  // Both face the Sun, so that both look the same way.
+  const facing = async (p: Page) => {
+    await p.getByRole('button', { name: 'Face the Sun' }).click();
+    await p.waitForTimeout(500);
+    return p.locator('#sky').screenshot();
+  };
+  const mixed = await facing(page);
+  const { page: plain } = await open();
+  await ready(plain);
+  await visit(plain, 'Sirius');
+  await glowing(plain);
+  assert.ok((await different(plain, mixed, await facing(plain))) < 0.002, 'the sky of Sirius should be the same however you got there');
+  // Setting off while a glow is still being worked out.
+  await visit(page, 'Vega');
+  await goFar(page, 'lmc-disc');
+  await arrived(page);
+  await page.waitForTimeout(6000);
+  assert.match((await page.locator('#status').textContent())!, /^Partly simulated sky/);
+  assert.deepEqual(problems, []);
+}
+
+/** The share of pixels that clearly differ between two pictures. */
+async function different(page: Page, a: Buffer, b: Buffer): Promise<number> {
+  return page.evaluate(async (both) => {
+    const [x, y] = await Promise.all(both.map(async (data) => {
+      const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+      const g = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+      g.drawImage(image, 0, 0);
+      return g.getImageData(0, 0, image.width, image.height).data;
+    }));
+    let n = 0;
+    for (let i = 0; i < x.length; i += 4) if (Math.abs(x[i] - y[i]) + Math.abs(x[i + 1] - y[i + 1]) + Math.abs(x[i + 2] - y[i + 2]) > 60) n++;
+    return n / (x.length / 4);
+  }, [a, b].map((s) => s.toString('base64')));
+}
+
+/** A place that can't be loaded whole leaves you where you were. */
+async function awayBroken() {
+  await Promise.all(['smc-heart.bin', 'smc-heart.glow.bin'].flatMap((file) => (['missing', 'cut'] as const).map(async (how) => {
+    const { page } = await open((p) => p.route(`**/away/${file}`, (r) => (how === 'missing' ? r.abort() : r.fulfill({ body: Buffer.alloc(300) }))));
+    await ready(page);
+    await goFar(page, 'smc-heart');
+    await page.getByText('so you are still where you were').waitFor();
+    assert.equal(await place(page), 'The Sun');
+    assert.equal(await page.locator('#simulated').textContent(), 'Simulated stars: 0%');
+    await page.unroute(`**/away/${file}`);
+    await page.locator('#retry').click();
+    await arrived(page);
+    await page.locator('#place', { hasText: 'Small Magellanic Cloud' }).waitFor();
+  })));
+  const { page } = await open((p) => p.route('**/away/index.json', (r) => r.abort()));
+  await ready(page);
+  await page.keyboard.press('m');
+  await page.locator('.list button', { hasText: 'Hyades' }).waitFor();
+  await showGroup(page, 'galaxies');
+  await page.getByText('The list of other galaxies could not be loaded.', { exact: true }).waitFor();
+  await page.unroute('**/away/index.json');
+  await page.locator('#menu').getByRole('button', { name: 'Try again' }).click();
+  await page.locator('.list button', { hasText: 'In its heart' }).waitFor();
+}
+
+/** In another galaxy the corner has more to say, and the menu still keeps clear of it. */
+async function awayMenu() {
+  await Promise.all([[1280, 800], [390, 780], [360, 640], [740, 360], [568, 320]].map(async ([width, height]) => {
+    const { page, problems } = await open(undefined, { width, height });
+    await ready(page);
+    await goFar(page, 'lmc-bar');
+    await arrived(page);
+    await page.getByRole('button', { name: 'Places', exact: true }).click();
+    const groups = (await page.locator('.groups').boundingBox())!;
+    assert.ok(await page.locator('#simulated').isVisible(), `the share is always shown at ${width}`);
+    for (const line of ['#simulated', '#rest', '#status']) {
+      if (!(await page.locator(line).isVisible())) continue;
+      assert.ok(!overlap(groups, (await page.locator(line).boundingBox())!), `${line} should not run under the groups at ${width}`);
+    }
+    assert.deepEqual(problems, []);
+  }));
+}
+
 /** The star map: nothing overlaps, and the keyboard is enough. */
 async function places() {
   const layout = async (size: { width: number; height: number }) => {
@@ -587,10 +763,14 @@ async function places() {
       assert.ok(box.x >= bar.x && box.x + box.width <= bar.x + bar.width, `the dock should hold its buttons at ${size.width}`);
     }
     await page.getByRole('button', { name: 'Places', exact: true }).click();
-    for (const group of ['clusters', 'nebulae', 'stars', 'wonders']) {
+    const far = await farPlaces(page);
+    for (const group of ['clusters', 'nebulae', 'stars', 'wonders', 'galaxies']) {
       const when = `${group} at ${size.width} by ${size.height}`;
       await showGroup(page, group);
-      const names = all.filter((l) => l.group === group);
+      const names: { id: string; name: string; pin?: string }[] = group === 'galaxies' ? far.map((p) => ({ ...p, pin: p.galaxy })) : all.filter((l) => l.group === group);
+      const groups = (await page.locator('.groups').boundingBox())!;
+      const last = (await page.locator('.groups button').last().boundingBox())!;
+      assert.ok(last.x + last.width <= groups.x + groups.width + 0.5, `the groups should fit: ${when}`);
       for (const l of names) {
         const line = page.locator(`.list [data-go="${l.id}"]`);
         await line.hover();
@@ -599,7 +779,7 @@ async function places() {
         const title = (await line.locator('b').boundingBox())!;
         assert.ok(within(title, size) && title.y >= list.y && title.y + title.height <= list.y + list.height, `${l.id} should be on screen: ${when}`);
         if (size.width > 1000 && l !== names[0]) continue;
-        const pin = await page.locator(`.pin[data-go="${l.id}"] span`).boundingBox();
+        const pin = await page.locator(`.pin[data-go="${l.pin ?? l.id}"] span`).boundingBox();
         assert.ok(pin && within(pin, size), `the name ${l.id} should show on the map: ${when}`);
       }
       const labels = page.locator('.pin span:visible, .toward, #simulated, .groups button');
@@ -608,13 +788,13 @@ async function places() {
         return { x, y, width, height, text: e.textContent! };
       }));
       boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => assert.ok(!overlap(a, b), `"${a.text}" and "${b.text}" overlap: ${when}`)));
-      if (size.width > 1000) for (const l of names) assert.ok(boxes.some((b) => b.text === l.name), `${l.name} should be named on the map`);
-      assert.ok(boxes.some((b) => b.text === 'You are here'), `you should be on the map: ${when}`);
+      const named = group === 'galaxies' ? ['The Milky Way', 'Large Magellanic Cloud', 'Small Magellanic Cloud', 'Triangulum Galaxy', 'Andromeda Galaxy'] : names.map((l) => l.name);
+      if (size.width > 1000) for (const name of named) assert.ok(boxes.some((b) => b.text === name), `${name} should be named on the map`);
+      if (group !== 'galaxies') assert.ok(boxes.some((b) => b.text === 'You are here'), `you should be on the map: ${when}`);
       await snap(page, `places-${group}-${size.width}`);
     }
     const [list, dock] = [(await page.locator('.list').boundingBox())!, (await page.locator('.dock').boundingBox())!];
     assert.ok(list.height > 90 && !overlap(list, dock), `the list should be usable at ${size.width}`);
-    assert.ok(await page.locator('.list button', { hasText: 'Coming later' }).isDisabled());
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.getElementById('menu')!.scrollWidth <= innerWidth), 'no sideways scrolling');
     assert.deepEqual(problems, []);
   };
@@ -701,7 +881,30 @@ async function places() {
     await page.keyboard.press('Escape');
     assert.ok(await page.locator('#menu').isHidden(), 'Esc should close the map from the search box too');
   };
-  await Promise.all([keyboard(), broken(), early(), ...[[1280, 800], [390, 780], [360, 640], [740, 360], [568, 320]].map(([width, height]) => layout({ width, height }))]);
+  /** A finger's first tap on a pin says what it is, and its second goes there, even where two pins overlap. */
+  const fingers = async () => {
+    const context = await browser!.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true });
+    const page = await context.newPage();
+    page.setDefaultTimeout(10_000);
+    await page.goto(base);
+    await ready(page);
+    const far = await farPlaces(page);
+    for (const [id, name] of [['m31', 'Andromeda Galaxy'], ['smc', 'Small Magellanic Cloud'], ['lmc', 'Large Magellanic Cloud']]) {
+      await page.getByRole('button', { name: 'Places', exact: true }).tap();
+      await page.locator('[data-group="galaxies"]').tap();
+      const pin = (await page.locator(`.pin[data-go="${id}"]`).boundingBox())!;
+      const tap = () => page.touchscreen.tap(pin.x + pin.width / 2, pin.y + pin.height / 2);
+      if (!(await page.locator(`.pin[data-go="${id}"].lit`).count())) await tap();
+      assert.equal(await page.locator('.list .lit').getAttribute('data-go'), far.find((p) => p.galaxy === id)!.id, `the first tap should light ${name}`);
+      assert.ok(await page.locator('#menu').isVisible(), 'the first tap should not leave');
+      await tap();
+      await page.locator('#menu').waitFor({ state: 'hidden', timeout: 3000 });
+      await arrived(page);
+      assert.equal(await place(page), name);
+    }
+    await context.close();
+  };
+  await Promise.all([keyboard(), broken(), early(), fingers(), ...[[1280, 800], [390, 780], [360, 640], [740, 360], [568, 320]].map(([width, height]) => layout({ width, height }))]);
 }
 
 /** On a computer four times slower, the sky can still be moved while the glow is being worked out. */
@@ -749,7 +952,7 @@ try {
   hostedSite = await preview({ ...site, base: '/See_The_Sky/', preview: { port: 5198, host: '127.0.0.1' } });
   hostedBase = hostedSite.resolvedUrls!.local[0];
   browser = await chromium.launch({ channel: 'msedge', args: ['--enable-unsafe-swiftshader'] });
-  const checks = { mainFlow, starlight, phone, smallScreens, graphicsReset, slowLoad, strayClicks, travelling, edge, changedMind, brokenTrip, glow, glowOrder, glowMissing, insideNebula, nebulaDetails, landmarks, places, slowComputer, hosted, missingData, noGraphics };
+  const checks = { mainFlow, starlight, phone, smallScreens, graphicsReset, slowLoad, strayClicks, travelling, edge, changedMind, brokenTrip, glow, glowOrder, glowMissing, insideNebula, nebulaDetails, landmarks, places, otherGalaxy, awayAndBack, awayBroken, awayMenu, slowComputer, hosted, missingData, noGraphics };
   // Names after the command run only those checks.
   const only = process.argv.slice(2);
   const chosen = Object.entries(checks).filter(([name]) => !only.length || only.includes(name));

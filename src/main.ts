@@ -1,14 +1,15 @@
 import '@fontsource-variable/instrument-sans';
 import './style.css';
 import { accentFor } from './accent.ts';
+import type { Away, AwayGlow, FarPlace } from './away.ts';
 import type { StarSet } from './catalogue.ts';
 import {
-  SUGGESTED, canVisit, describe, describePatch, distanceFromEarth, edgeDirection, homeText, search, seedOf, starAt, statusText, surprise, titleOf, formatDistance,
+  SUGGESTED, canVisit, describe, describePatch, distanceFromEarth, distanceTo, edgeFrom, homeText, search, seedOf, starAt, statusText, surprise, titleOf,
 } from './explore.ts';
 import type { GlowState, Refusal, Star } from './explore.ts';
 import { GlowMaker } from './glow-maker.ts';
 import { StarStore } from './loader.ts';
-import { SURROUNDS, lookOf } from './objects.ts';
+import { MILKY_WAY_PATCH, SURROUNDS, lookOf, patchesFrom } from './objects.ts';
 import type { Landmark, Objects, Patch } from './objects.ts';
 import { normalise, dragView, faceDirection, frameFor, zoomView } from './observer.ts';
 import type { Vec3, View } from './observer.ts';
@@ -22,7 +23,8 @@ const canvas = $<HTMLCanvasElement>('sky');
 const input = $<HTMLInputElement>('search');
 const results = $('results');
 
-const REFUSALS: Record<Refusal, string> = {
+/** Why a star can't be visited. In another galaxy only the listed places can, so there is nothing to explain. */
+const REFUSALS: Record<Exclude<Refusal, 'other-galaxy'>, string> = {
   'too-far': "is beyond the edge of the map. Past about 3,260 light-years we don't have enough measured stars to show its sky.",
   'too-uncertain': "can't be visited: its distance is too uncertain to know what surrounds it.",
   'no-distance': "can't be visited: its distance hasn't been measured well enough to place it.",
@@ -50,6 +52,8 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
   const { named: c, dust } = store;
   const sun = starAt(c, 0);
   let host = sun;
+  /** The galaxy you are in, if it isn't ours. */
+  let galaxy: { id: string; name: string } | null = null;
   let flipped = false;
   let view: View = { azimuth: 0, altitude: 21, fov: 70 };
   let sky: Sky = computeSky(homeSky, host, dust);
@@ -60,6 +64,10 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
   let glow: GlowState = 'working';
   let objects: Objects | null = null;
   let objectsFailed = false;
+  let away: Away | null = null;
+  let awayFailed = false;
+  /** The ones in this sky, in the order they were drawn. */
+  let patches: Patch[] = [];
 
   /** For a star without a distance the position is already a direction, and it is only ever seen from the Sun. */
   const directionTo = (s: { pos: Vec3 }): Vec3 => {
@@ -68,7 +76,7 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
 
   /** Marks where the data runs out, on the horizon but clear of the place name and the honesty line. */
   function placeEdge() {
-    const outward = edgeDirection(host.pos);
+    const outward = edgeFrom(host);
     const at = outward && renderer.projectBearing(outward);
     const mark = $('edge');
     mark.hidden = !at;
@@ -138,6 +146,10 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
   function showNumber(s: Star, element: HTMLElement, stillShown: () => boolean) {
     element.textContent = '';
     if (s.name !== null) return;
+    if (s.away) {
+      element.textContent = s.away.number;
+      return;
+    }
     store.idOf(s).then(
       (id) => stillShown() && ((element.textContent = id), placeMarker()),
       () => stillShown() && ((element.textContent = 'Its Gaia number could not be loaded.'), placeMarker()),
@@ -188,7 +200,7 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
     face(dir);
     show({ dir, size, star: null }, {
       name: l.name,
-      here: l.id === 'edge' || size > SURROUNDS ? '' : `${formatDistance(l.off)} away`,
+      here: l.id === 'edge' || size > SURROUNDS ? '' : `${distanceTo(host, { pos: l.pos })} away`,
       note: l.note, source: l.id === 'edge' ? '' : l.source,
     });
   }
@@ -207,7 +219,7 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
       $('d-source').textContent = d.source;
       const allowed = canVisit(s);
       $('go').hidden = allowed !== true;
-      $('d-refusal').textContent = allowed === true ? '' : `This star ${REFUSALS[allowed]}`;
+      $('d-refusal').textContent = allowed === true || allowed === 'other-galaxy' ? '' : `This star ${REFUSALS[allowed]}`;
     }
     placeMarker();
   }
@@ -224,32 +236,70 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
     retry = tryAgain ?? (() => {});
   }
 
-  /** The current sky stays until the new one is complete, so a sky with stars missing is never shown. */
-  async function visit(s: Star, landmark?: Landmark) {
+  function leave() {
     places.close();
     trip.abort();
     delete document.body.dataset.travelling;
-    const allowed = canVisit(s);
-    if (allowed !== true) {
-      say(`${titleOf(s)} ${REFUSALS[allowed]}`);
-      return;
-    }
+  }
+
+  /** The current sky stays until the new one is complete, so a sky with stars missing is never shown. */
+  async function travel(to: string, load: (signal: AbortSignal) => Promise<() => void>, again: () => void) {
     const { signal } = (trip = new AbortController());
     document.body.dataset.travelling = '';
     select(null);
-    say(`Travelling to ${isSun(s) ? 'the Sun' : s.name ?? 'an unnamed star'}…`);
+    say(`Travelling to ${to}…`);
     try {
-      const sources = await store.around(s.pos, signal);
-      const next = computeSky(sources, s, dust);
+      const enter = await load(signal);
       delete document.body.dataset.travelling;
-      arrive(s, next);
-      if (landmark) showLandmark(landmark);
+      enter();
     } catch (error) {
       if (signal.aborted) return;
       console.error(error);
       delete document.body.dataset.travelling;
-      say('The stars around that place could not be loaded, so you are still where you were.', () => visit(s, landmark));
+      say('The stars around that place could not be loaded, so you are still where you were.', again);
     }
+  }
+
+  async function visit(s: Star, landmark?: Landmark) {
+    leave();
+    const allowed = canVisit(s);
+    if (allowed !== true) {
+      if (allowed !== 'other-galaxy') say(`${titleOf(s)} ${REFUSALS[allowed]}`);
+      return;
+    }
+    await travel(isSun(s) ? 'the Sun' : s.name ?? 'an unnamed star', async (signal) => {
+      const next = computeSky(await store.around(s.pos, signal), s, dust);
+      return () => {
+        galaxy = null;
+        arrive(s, next);
+        if (landmark) showLandmark(landmark);
+      };
+    }, () => visit(s, landmark));
+  }
+
+  /** Something to look towards from wherever you are, if you are in our galaxy. */
+  function lookTowards(l: Landmark) {
+    if (galaxy) return visit(sun, l);
+    leave();
+    say('');
+    showLandmark(l);
+  }
+
+  /** A place in another galaxy. Its glow was worked out beforehand, and comes with its stars. */
+  async function visitAway(p: FarPlace, its: { id: string; name: string }) {
+    leave();
+    await travel(its.name.replace(/^(?=Large|Small)/, 'the '), async (signal) => {
+      const { stars, glow } = await store.awaySky(p.id, signal);
+      const s = starAt(stars, 0);
+      const next = computeSky([stars], s, dust);
+      return () => {
+        galaxy = its;
+        arrive(s, next, glow);
+        // Our own galaxy is what everyone looks for first.
+        face(directionTo(MILKY_WAY_PATCH));
+        show({ dir: null, size: 0, star: null }, { name: p.name, note: `${p.note} The stars are placed at estimated depths, so their patterns are not the true ones.` });
+      };
+    }, () => visitAway(p, its));
   }
 
   function showStatus() {
@@ -265,15 +315,22 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
 
   const places = createPlaces({
     menu: $('menu'), button: $('places'), canvas, sun, stars: store.everywhere,
-    state: () => ({ landmarks: objects?.landmarks ?? null, failed: objectsFailed, host }),
-    go: visit,
-    retry: () => showObjects(),
+    state: () => ({ landmarks: objects?.landmarks ?? null, failed: objectsFailed, away, awayFailed, host }),
+    go: (star, l) => void (star ? visit(star, l) : lookTowards(l!)),
+    goAway: visitAway,
+    retry: () => {
+      showObjects();
+      findAway();
+    },
     cards: `${import.meta.env.BASE_URL}cards/`,
   });
 
   /** Nebulae and galaxies. If they could not be loaded, every arrival tries again. */
   function showObjects() {
-    const draw = () => renderer.setPatches(objects!.patches.map((p) => lookOf(p, host.pos, dust)));
+    const draw = () => {
+      patches = patchesFrom(objects!.patches, galaxy?.name ?? null);
+      renderer.setPatches(patches.map((p) => lookOf(p, host.pos, dust)));
+    };
     if (objects) return draw();
     objectsFailed = false;
     places.refresh();
@@ -290,24 +347,40 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
     });
   }
 
-  function arrive(s: Star, next: Sky) {
+  /** The list of other galaxies. */
+  function findAway() {
+    if (away) return;
+    awayFailed = false;
+    store.away().then((found) => (away = found), (error) => {
+      console.error(error);
+      awayFailed = true;
+    }).then(() => places.refresh());
+  }
+
+  function arrive(s: Star, next: Sky, ready?: AwayGlow) {
     host = s;
     sky = next;
     say('');
-    $('place').textContent = titleOf(s);
+    $('place').textContent = galaxy?.name ?? titleOf(s);
     $('distance').textContent = isSun(s) ? 'The sky from Earth' : `${distanceFromEarth(s)} from Earth`;
     showNumber(s, $('number'), () => host === s);
     document.documentElement.style.setProperty('--star', accentFor(s.colourIndex));
-    renderer.setGlow(null);
-    showGlow('working');
-    maker.ask(s.pos, next, (map) => {
-      renderer.setGlow(map);
-      showGlow(map ? 'shown' : 'failed');
-    });
+    renderer.setGlow(ready ?? null);
+    showGlow(ready ? 'shown' : 'working');
+    if (ready) maker.forget();
+    else {
+      maker.ask(s.pos, next, (map) => {
+        renderer.setGlow(map);
+        showGlow(map ? 'shown' : 'failed');
+      });
+    }
     showObjects();
+    findAway();
     places.refresh();
     const text = statusText(host, sky, glow, !objectsFailed);
     $('simulated').textContent = text.simulated;
+    $('rest').textContent = text.rest ?? '';
+    $('rest').hidden = text.rest === null;
     $('more').hidden = text.notes.length === 0;
     $('notes').replaceChildren(...text.notes.map((note) => {
       const li = document.createElement('li');
@@ -350,7 +423,7 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
     const k = renderer.pick(e.clientX, e.clientY);
     // Stars come first, because they stand in front of the nebulae.
     const patch = k === null ? renderer.pickPatch(e.clientX, e.clientY) : null;
-    if (patch !== null) selectPatch(objects!.patches[patch]);
+    if (patch !== null) selectPatch(patches[patch]);
     else select(k === null ? null : starAt(sky.sources[sky.source[k]], sky.row[k]));
   });
   canvas.addEventListener('lostpointercapture', (e) => pointers.delete(e.pointerId));
