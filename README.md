@@ -1,6 +1,6 @@
 # See the Sky
 
-Sit under the night sky of a planet around another star. In our own galaxy, every star you see is a real, catalogued one. You can also stand in four other galaxies, where the app says how much of the sky is simulated.
+Sit under the night sky of a planet around another star. In our own galaxy, every star you see is a real, catalogued one, except beside the black hole at its centre. You can also stand in four other galaxies. Where any of the sky is simulated, the app says how much.
 
 ## Run it
 
@@ -20,14 +20,26 @@ Drag or use the arrow keys to look around. Scroll, pinch, or press + and - to zo
 
 ## What is real
 
-The rule for the whole app: turn up what is real, never add what isn't.
+The rule for the whole app: turn up what is real, never add what isn't. The galactic core is the one exception in our own galaxy.
 
-- Star positions, brightness and colour come from measurements. In the Milky Way, nothing is simulated.
+- Star positions, brightness and colour come from measurements. In the Milky Way, no star is simulated except at the core.
 - The Milky Way's glow is the added-up light of 22 million measured stars, worked out for where you stand. It is drawn at 1.5 times its measured brightness, with its colours turned up.
 - 37 nebulae and 4 galaxies are at their measured places, sizes and distances. They are drawn as soft shapes, without fine detail, and very small ones look a little larger. Faint ones are turned up too, but bright ones are held back so the stars still show. Their colours show what kind of thing they are.
 - Dust between the stars dims and reddens them, using a measured 3D map.
 - The planet and its tilt are imagined, so the horizon is arbitrary. "Rotate horizon" shows the other half of the sky.
+- The ground is imagined. It is made in the browser from the star's own number, so each star has its own and it is the same every time. It is lit by the sky as drawn.
 - You can visit stars up to 1,000 parsecs (about 3,260 light-years) from the Sun whose distance is known to within 20%.
+
+### At the galactic core
+
+**Places**, then **Wonders**, then **Beside the black hole** takes you to the star S301, about 12 times the Earth-Sun distance from the black hole at the centre of our galaxy.
+
+- Over 99% of the stars are simulated, and the corner says so. This is the one exception to the 50% limit below.
+- 40 stars, S301 among them, are real. They are placed from their published orbits, as they were in early 2023. S301's orbit has two mirror-image solutions that fit equally well, and the first is used.
+- How crowded the simulated stars are, and how that falls away, is measured by infrared surveys. Their mixture is that of the stars near the Sun. Bright giants are left out close in, where surveys find few.
+- Only about 200,000 of the brightest are drawn one by one. The glow stands for the rest, and its shape is drawn, not measured.
+- The size of the black disc and the bending of light follow the textbook formulas, using the measured mass and distance.
+- The ring of hot gas is real, but it shines mostly in radio waves. Eyes would not see it like this, and its look is drawn.
 
 ### In other galaxies
 
@@ -72,6 +84,7 @@ The design and plans are in `docs/superpowers/`.
 - **HYG star database v4.1** by David Nash (astronexus), licensed [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). <https://github.com/astronexus/HYG-Database>. The files in `public/data/` are a filtered adaptation of it, so they carry the same licence.
 - **Hipparcos, the New Reduction** (F. van Leeuwen, 2007), catalogue I/311, from the VizieR service, CDS, Strasbourg. The original observations are from ESA's Hipparcos mission.
 - **PHATTER** (Panchromatic Hubble Andromeda Treasury: Triangulum Extended Region), B. Williams and others (2021), <https://doi.org/10.17909/t9-ksyp-na40>, and **PHAST** (Panchromatic Hubble Andromeda Southern Treasury), Z. Chen and others (2025), <https://doi.org/10.17909/aa43-mt38>. From the MAST archive, licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), cut down and converted to standard colours (Sirianni and others, 2005).
+- **Stars at the galactic core.** Orbits: S. Gillessen and others (2017), <https://arxiv.org/abs/1611.09144>; GRAVITY Collaboration (2022), <https://arxiv.org/abs/2112.07478>, also the black hole's mass and distance; K. Abd El Dayem and others (2026), <https://arxiv.org/abs/2607.12664>, for S301. Crowding: R. Schödel and others (2018), <https://arxiv.org/abs/1701.03817>. Missing giants: E. Gallego-Cano and others (2018), <https://arxiv.org/abs/1701.03816>. `public/core.json` lists the source of each orbit.
 - **Shapes of other galaxies, and of our own from outside**: listed one by one in `scripts/galaxies.ts` and `scripts/galaxy-glow.ts`.
 - **OpenNGC** by Mattia Verga, licensed [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). <https://github.com/mattiaverga/OpenNGC>. `public/data/objects.json` is a filtered adaptation of it, so it carries the same licence. OpenNGC draws on the NASA/IPAC Extragalactic Database (NED), HyperLeda, the SIMBAD database at CDS, Strasbourg, and NASA's HEASARC.
 - **Distances of nebulae, galaxies and places**: Gaia Data Release 4; parallaxes in SIMBAD; Breuval and others (2023), Damiani and others (2019), Dodson and others (2003), Fesen and others (2021), Galli and others (2018), Gillon (2024), Graczyk and others (2020), Kounkel and others (2017), Kuhn and others (2020), Li and others (2021), Lin and others (2023), Pietrzyński and others (2019), Shull and others (2021), Zhao and others (2020). The app names the source for each one.

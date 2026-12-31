@@ -33,10 +33,10 @@ Make arriving somewhere feel like travelling, and let you stand beside our galax
 
 | Part | Status |
 |---|---|
-| The 40 stars with measured orbits round the hole | Real, placed where their orbits put them in early 2023 |
+| The 40 stars with measured closed orbits round the hole, S301 included | Real, placed where their orbits put them in early 2023 |
 | How crowded the stars are, and how that falls away | Measured, from infrared surveys |
 | Every other star | Simulated, from that crowding and the mixture of stars near the Sun. Bright giants are left out close in, where surveys find few |
-| The glow behind them | The simulated light of stars too faint to draw one by one |
+| The glow behind them | Stands for the light of stars too faint to draw one by one. Its shape is drawn, not worked out |
 | The ground | Imagined |
 
 - This is **the one exception to the 50% limit. [Elaine]** The limit, and the test that enforces it, stay for every other place.
