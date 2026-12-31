@@ -47,7 +47,7 @@ Beyond these, detailed surveys mostly cover small patches of small galaxies.
 | Where each star is, as seen from Earth | Real |
 | How deep each star sits in its galaxy | Estimated from the galaxy's published shape and tilt |
 | Stars too faint to be recorded | Simulated from the mix of stars near the Sun, scaled to the number of recorded stars there **[call]** |
-| The galaxy's glow | Made from its recorded and simulated stars |
+| The galaxy's glow | Magellanic Clouds: from the starlight Gaia recorded. Triangulum and Andromeda: drawn from published measurements of their light, because Hubble covers only part of each **[call, changed while planning]** |
 | The Milky Way from outside | Drawn from a published model of its shape |
 
 Because depth is estimated, the patterns of stars in these skies are not the true ones. The app says so on arrival.
