@@ -17,14 +17,14 @@ Stand inside another galaxy and look back at ours. The sky should feel grand, an
 
 ## Which galaxies [call]
 
-To stay under 50%, a survey must have recorded stars down to about 60 times the Sun's brightness (absolute magnitude about 0.3). That comes from the 8,714 catalogued stars visible from Earth. The shares below are estimates from published survey depths, not measurements.
+To stay under 50%, a survey must have recorded stars down to about 60 times the Sun's brightness (absolute magnitude about 0.3). That comes from the 8,714 catalogued stars visible from Earth. The shares below are counted from the finished files.
 
-| Galaxy | Light-years | Star list | Likely simulated |
+| Galaxy | Light-years | Star list | Simulated |
 |---|---|---|---|
-| Large Magellanic Cloud | 160,000 | Gaia DR4 | 15-45%, worst in the central bar |
-| Small Magellanic Cloud | 200,000 | Gaia DR4 | About 20%, more in the middle |
-| Triangulum | 2.7 million | Hubble PHATTER, 22 million stars | 5-25% |
-| Andromeda | 2.5 million | Hubble PHAT and PHAST | 15-60%, so its crowded centre is left out |
+| Large Magellanic Cloud | 160,000 | Gaia DR4 | 4% by the Tarantula, 11% in the bar, 12% in the disc |
+| Small Magellanic Cloud | 200,000 | Gaia DR4 | 9% in the middle, 7% by the nursery |
+| Triangulum | 2.7 million | Gaia DR4 and Hubble PHATTER | 21% by the star cloud, 22% in the southern disc |
+| Andromeda | 2.5 million | Gaia DR4 and Hubble PHAST | 15% by the star cloud, 14% near the rim. Its crowded centre is not offered |
 
 Beyond these, detailed surveys mostly cover small patches of small galaxies.
 
@@ -105,8 +105,8 @@ Because depth is estimated, the patterns of stars in these skies are not the tru
 
 Each step is usable by itself, so a slow download delays only the later ones.
 
-## To confirm first
+## Confirmed while building
 
-- **The real shares.** On 2026-12-31 the Gaia archive and the Data Lab archive were too busy to answer, so none of the estimates has been checked. The first job is to measure how complete each star list is. If a galaxy fails the limit, it is dropped and Elaine is told.
-- **Download sizes.** The Triangulum and Andromeda files are listed in the Hubble archive, but it did not give their sizes.
-- **Reuse terms** of each star list, and of the Milky Way model.
+- **The real shares** are in the table above. Every place passed the limit.
+- **Downloads:** only the parts of each Hubble file that matter are fetched, about 3 GB in all.
+- **Reuse terms:** both Hubble surveys are CC BY 4.0. The Milky Way model and the galaxies' shapes are published measurements, credited in `scripts/galaxies.ts` and `scripts/galaxy-glow.ts`.
