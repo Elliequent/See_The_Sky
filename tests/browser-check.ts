@@ -174,7 +174,7 @@ async function phone() {
 /** The colour of the interface comes from the star, and nothing overlaps, even with long names on small screens. */
 /** Small screens, with everything open at once. */
 async function smallScreens() {
-  const { page, problems } = await open();
+  const { page, problems } = await open(undefined, undefined, undefined, 'reduce');
   await ready(page);
   const apart = async (a: string, b: string, when: string) => {
     const [p, q] = [(await page.locator(a).boundingBox())!, (await page.locator(b).boundingBox())!];
@@ -194,6 +194,16 @@ async function smallScreens() {
     const box = (await page.locator('#details').boundingBox())!;
     assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= size.width && box.y + box.height <= size.height, `details should fit ${when}`);
     await page.keyboard.press('Escape');
+    // The longest names, with the most to say above them.
+    for (const id of ['lmc-disc', 'smc-heart', 'core']) {
+      if (id === 'core') {
+        await page.getByRole('button', { name: 'Places', exact: true }).click();
+        await showGroup(page, 'wonders');
+        await page.locator('.list [data-go="core"]').click();
+      } else await goFar(page, id);
+      await arrived(page);
+      await apart('#place', '#truth', `${id} ${when}`);
+    }
   }
   assert.deepEqual(problems, []);
 }
