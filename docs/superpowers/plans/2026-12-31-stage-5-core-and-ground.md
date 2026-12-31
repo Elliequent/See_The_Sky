@@ -49,7 +49,7 @@
 
 **Files:** Create `src/random.ts`, `src/terrain.ts`, `tests/terrain.test.ts`; modify `scripts/galaxy-maths.ts`
 
-**Interfaces:** Produces `randomFrom(seed: number): () => number`; `interface Terrain { rock: [number, number, number]; height(x: number, z: number): number; boulders: { x: number; z: number; size: number }[]; skyline(azimuthDegrees: number): number }`; `terrainFor(seed: number): Terrain`. Heights are metres from the ground at your feet; skyline is degrees.
+**Interfaces:** Produces `seeded(text: string): () => number`, moved as it is; `interface Terrain { rock: [number, number, number]; height(x: number, z: number): number; boulders: { x: number; z: number; size: number }[]; skyline(azimuthDegrees: number): number }`; `terrainFor(seed: number): Terrain`. Heights are metres from the ground at your feet; skyline is degrees.
 
 - [ ] **Step 1: Failing tests:** the same seed gives the same heights and boulders; 20 seeds give at least 4 rock colours and differing skylines; `height(0, 0)` is 0; for 200 seeds the skyline never exceeds 5 degrees and no boulder within reach rises above 5 degrees or stands within 3 m; the prepared galaxy files' random sequence is unchanged by the move.
 - [ ] **Step 2: Run** `npx vitest run tests/terrain.test.ts`. Expected: FAIL. **Step 3: Implement.** **Step 4: Run.** Expected: PASS.
@@ -92,7 +92,7 @@
 
 **Files:** Create `src/core-sky.ts`, `tests/core-sky.test.ts`; modify `src/away.ts`, `src/explore.ts`
 
-**Interfaces:** Consumes `placeOn`, `randomFrom`. Produces `coreStars(orbits: Orbit[], seed: number): AwaySet` with id `core/s301`, positions in parsecs from the Sun and real stars labelled 0; `bend(sky: Sky, hole: Vec3, away: number): Sky`; `holeRadius(away: number): number` and `bendRadius(away: number): number`, in radians; `coreGlow(): Float32Array`. `shareText` says "over 99%" for a share above 0.99 and under 1.
+**Interfaces:** Consumes `placeOn`, `seeded`. Produces `coreStars(orbits: Orbit[], seed: number): AwaySet` with id `core/s301`, positions in parsecs from the Sun and real stars labelled 0; `bend(sky: Sky, hole: Vec3, away: number): Sky`; `holeRadius(away: number): number` and `bendRadius(away: number): number`, in radians; `coreGlow(): Float32Array`. `shareText` says "over 99%" for a share above 0.99 and under 1.
 
 - [ ] **Step 1: Failing tests:** same seed, same stars; the mass in shells at 0.01, 0.1 and 1 pc follows the measured crowding within 10%; no simulated bright giant within 0.3 pc; exactly the table's stars are labelled real; the share is over 0.99 and the words are "Simulated stars: over 99%"; `holeRadius(11.6)` is 0.0190 within 1%; a star far from the hole moves by under a hundredth of a degree at 90 degrees; one almost behind it appears twice, on opposite sides and `bendRadius` out; no star is drawn inside the disc; it takes under a second.
 - [ ] **Step 2: Run.** Expected: FAIL. **Step 3: Implement. Step 4: Run.** Expected: PASS.
