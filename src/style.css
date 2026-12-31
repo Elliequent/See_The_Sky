@@ -167,7 +167,9 @@ summary::-webkit-details-marker { display: none; }
   #menu { grid-template: minmax(0, 1fr) 236px / minmax(0, 1fr); gap: 8px; padding: 46px var(--gap) 124px; }
   .side { align-self: stretch; padding-top: 0; }
   .map { order: -1; }
-  .list button.lit i { display: none; }
+  /* Every line says it all, so none changes size and slips away from the pointer. */
+  .list button i, .list button.lit i { display: none; }
+  .list button span { display: block; }
   .groups { justify-content: space-between; margin-bottom: 6px; }
   body.places-open #status { visibility: hidden; }
   .tools { justify-content: space-between; }
@@ -194,7 +196,9 @@ summary::-webkit-details-marker { display: none; }
   #menu { grid-template: minmax(0, 1fr) / minmax(0, 1.2fr) minmax(0, 1fr); gap: 12px; padding: 40px var(--gap) 78px; }
   .side { padding-top: 0; }
   .map { order: 0; }
-  .list button.lit i { display: none; }
+  /* Every line says it all, so none changes size and slips away from the pointer. */
+  .list button i, .list button.lit i { display: none; }
+  .list button span { display: block; }
   body.places-open #status { visibility: hidden; }
   .where { right: 52%; align-items: flex-start; text-align: left; }
   #truth { left: var(--gap); right: auto; max-width: 43%; text-align: left; }
