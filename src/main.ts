@@ -11,8 +11,8 @@ import { GlowMaker } from './glow-maker.ts';
 import { StarStore } from './loader.ts';
 import { MILKY_WAY_PATCH, SURROUNDS, lookOf, patchesFrom } from './objects.ts';
 import type { Landmark, Objects, Patch } from './objects.ts';
-import { normalise, dragView, faceDirection, frameFor, zoomView } from './observer.ts';
-import type { Vec3, View } from './observer.ts';
+import { dragView, faceDirection, frameFor, landingView, normalise, opposite, zoomView } from './observer.ts';
+import type { Frame, Vec3, View } from './observer.ts';
 import { createPlaces } from './places.ts';
 import { SkyRenderer } from './render.ts';
 import { computeSky, isSun } from './sky.ts';
@@ -38,6 +38,12 @@ function fail(text: string) {
 canvas.addEventListener('webglcontextlost', () => fail('The sky has stopped drawing.\nWaiting for your graphics to recover…'));
 canvas.addEventListener('webglcontextrestored', () => ($('failure').hidden = true));
 
+/** Hills stand up to 5 degrees high. Whatever you are turned to is at least this high. */
+const CLEAR = 6.5;
+/** How long coming down to a place takes, in milliseconds. */
+const LANDING = 2600;
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+
 /** What the details panel is about. */
 interface Selection {
   /** Where it is in the sky, or null for a note about the whole sky. */
@@ -54,7 +60,7 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
   let host = sun;
   /** The galaxy you are in, if it isn't ours. */
   let galaxy: { id: string; name: string } | null = null;
-  let flipped = false;
+  let frame = frameFor(seedOf(sun));
   let view: View = { azimuth: 0, altitude: 21, fov: 70 };
   let sky: Sky = computeSky(homeSky, host, dust);
   let selected: Selection | null = null;
@@ -98,7 +104,10 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
     const at = selected === null ? null : selected.dir ? renderer.project(selected.dir) : { x: innerWidth / 2, y: innerHeight * 0.25 };
     const ringed = selected !== null && selected.dir !== null && selected.size < SURROUNDS;
     $('marker').hidden = !at || !ringed;
-    $('details').hidden = !at;
+    // The note waits until you are down, or it would slide across the screen.
+    const landing = 'landing' in document.body.dataset;
+    $('details').hidden = !at || landing;
+    if (landing) $('marker').hidden = true;
     if (at) {
       const radius = ringed ? Math.max(17, Math.min(renderer.pixels(selected!.size) + 6, Math.min(innerWidth, innerHeight) / 6)) : 0;
       $('marker').style.setProperty('--size', `${2 * radius}px`);
@@ -137,6 +146,42 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
   }
 
   function look(next: View) {
+    stopLanding();
+    turn(next);
+  }
+
+  let landing = 0;
+  /** Where the landing will end, while there is one. */
+  let aim: View | null = null;
+  /** Stays wherever the landing had got to. */
+  function stopLanding() {
+    cancelAnimationFrame(landing);
+    aim = null;
+    delete document.body.dataset.landing;
+  }
+
+  /** Comes down out of the sky to the present view. */
+  function land() {
+    stopLanding();
+    if (still.matches) return;
+    const to = (aim = view);
+    let last = 0;
+    let gone = 0;
+    document.body.dataset.landing = '';
+    const step = (now: number) => {
+      // A slow picture makes the landing longer rather than making it jump.
+      if (last) gone += Math.min(100, now - last);
+      last = now;
+      const t = Math.min(1, gone / LANDING);
+      if (t === 1) stopLanding();
+      else landing = requestAnimationFrame(step);
+      turn(landingView(to, t));
+    };
+    turn(landingView(to, 0));
+    landing = requestAnimationFrame(step);
+  }
+
+  function turn(next: View) {
     view = next;
     renderer.setView(view);
     placeMarker();
@@ -179,10 +224,10 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
       { name: p.name, here: `${d.fromHere} away`, earth: isSun(host) ? '' : `${d.fromEarth} from Earth`, note: `${d.what}.`, source: d.source });
   }
 
-  /** Turns to a direction, rotating the horizon if it is below the ground. */
+  /** Turns to a direction, moving the horizon if the ground hides it. */
   function face(dir: Vec3) {
-    const faced = faceDirection(seedOf(host), flipped, dir, view);
-    if (faced.flipped !== flipped) setHorizon(faced.flipped);
+    const faced = faceDirection(frame, dir, aim ?? view, CLEAR);
+    if (faced.frame !== frame) setHorizon(faced.frame);
     // On a phone, aim a little low, which leaves room for the details under it.
     look(innerWidth <= 760 ? { ...faced.view, altitude: Math.max(-10, faced.view.altitude - 18) } : faced.view);
   }
@@ -224,9 +269,9 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
     placeMarker();
   }
 
-  function setHorizon(next: boolean) {
-    flipped = next;
-    renderer.setSky(sky, frameFor(seedOf(host), flipped));
+  function setHorizon(next: Frame) {
+    frame = next;
+    renderer.setSky(sky, frame);
     placeMarker();
   }
 
@@ -251,7 +296,9 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
     try {
       const enter = await load(signal);
       delete document.body.dataset.travelling;
+      if (aim) look(aim);
       enter();
+      land();
     } catch (error) {
       if (signal.aborted) return;
       console.error(error);
@@ -389,7 +436,7 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
     }));
     renderer.setGround(seedOf(s));
     select(null);
-    setHorizon(false);
+    setHorizon(frameFor(seedOf(s)));
   }
 
   // Looking around. Two pointers pinch to zoom.
@@ -402,6 +449,7 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
   };
   canvas.addEventListener('pointerdown', (e) => {
     canvas.setPointerCapture(e.pointerId);
+    if ('landing' in document.body.dataset) look(view);
     if (pointers.size === 0) travelled = 0;
     // Only a single finger or the main mouse button can pick a star.
     isClick = pointers.size === 0 && e.button === 0;
@@ -531,7 +579,7 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
     canvas.focus({ preventScroll: true });
   });
   $('close').addEventListener('click', () => select(null));
-  $('rotate').addEventListener('click', () => setHorizon(!flipped));
+  $('rotate').addEventListener('click', () => setHorizon(opposite(frame)));
   $('about-open').addEventListener('click', () => $<HTMLDialogElement>('about').showModal());
   $('home').addEventListener('click', () => {
     if (isSun(host)) {
@@ -545,6 +593,7 @@ function start(store: StarStore, renderer: SkyRenderer, homeSky: StarSet[]) {
 
   look(view);
   arrive(sun, sky);
+  land();
   $('label').hidden = false;
   for (const controls of document.querySelectorAll<HTMLElement>('.dock')) controls.inert = false;
   requestAnimationFrame(() => requestAnimationFrame(() => (document.body.dataset.ready = '')));

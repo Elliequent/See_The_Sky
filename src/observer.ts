@@ -37,20 +37,37 @@ function hash(n: number, salt: number): number {
 }
 
 /** A planet's tilt is unknown, so the horizon is arbitrary, but always the same for a given star. */
-export function frameFor(host: number, flipped: boolean): Frame {
+export function frameFor(host: number): Frame {
   const z = 2 * hash(host, 0) - 1;
   const angle = 2 * Math.PI * hash(host, 1);
   const r = Math.sqrt(1 - z * z);
-  const base: Vec3 = [r * Math.cos(angle), r * Math.sin(angle), z];
+  const up: Vec3 = [r * Math.cos(angle), r * Math.sin(angle), z];
   const reference: Vec3 = Math.abs(z) < 0.9 ? [0, 0, 1] : [1, 0, 0];
-  const along = dot(reference, base);
+  const along = dot(reference, up);
   const north = normalise([
-    reference[0] - along * base[0],
-    reference[1] - along * base[1],
-    reference[2] - along * base[2],
+    reference[0] - along * up[0],
+    reference[1] - along * up[1],
+    reference[2] - along * up[2],
   ]);
-  const up: Vec3 = flipped ? [-base[0], -base[1], -base[2]] : base;
   return { up, north, east: cross(north, up) };
+}
+
+/** The other half of the sky. */
+export function opposite({ up, north, east }: Frame): Frame {
+  return { up: [-up[0], -up[1], -up[2]], north, east: [-east[0], -east[1], -east[2]] };
+}
+
+/** Tips the horizon so that a direction stands higher, at the same bearing. */
+function raise(f: Frame, d: Vec3, degrees: number): Frame {
+  const { up } = f;
+  const level = dot(d, up);
+  const flat = normalise([d[0] - level * up[0], d[1] - level * up[1], d[2] - level * up[2]]);
+  const [c, s] = [Math.cos(degrees * DEG), Math.sin(degrees * DEG)];
+  const turn = (v: Vec3): Vec3 => {
+    const [u, w] = [dot(v, up), dot(v, flat)];
+    return [0, 1, 2].map((k) => v[k] + (u * (c - 1) - w * s) * up[k] + (w * (c - 1) + u * s) * flat[k]) as Vec3;
+  };
+  return { up: turn(up), north: turn(f.north), east: turn(f.east) };
 }
 
 export function toHorizon(f: Frame, d: Vec3): { azimuth: number; altitude: number } {
@@ -76,9 +93,23 @@ export function zoomView(v: View, wheelDelta: number): View {
   return { ...v, fov: clamp(v.fov * Math.exp(wheelDelta * 0.001), 20, 100) };
 }
 
-/** Turns towards a direction, rotating the horizon first if it is below the ground. */
-export function faceDirection(host: number, flipped: boolean, d: Vec3, v: View): { flipped: boolean; view: View } {
-  const below = toHorizon(frameFor(host, flipped), d).altitude < -0.01;
-  const nowFlipped = below ? !flipped : flipped;
-  return { flipped: nowFlipped, view: { ...v, ...toHorizon(frameFor(host, nowFlipped), d) } };
+/**
+ * Turns towards a direction, rotating the horizon first if it is below the ground.
+ * If it is still lower than `clear` degrees, the horizon is tipped until it isn't, so that no hill hides it.
+ */
+export function faceDirection(frame: Frame, d: Vec3, v: View, clear = 0): { frame: Frame; view: View } {
+  let turned = toHorizon(frame, d).altitude < -0.01 ? opposite(frame) : frame;
+  const { altitude } = toHorizon(turned, d);
+  if (altitude < clear - 0.01) turned = raise(turned, d, clear - altitude);
+  return { frame: turned, view: { ...v, ...toHorizon(turned, d) } };
+}
+
+/** The view while coming down to a place, from high in the sky at t = 0 to the view itself at t = 1. */
+export function landingView(to: View, t: number): View {
+  const left = (1 - t) ** 3;
+  return {
+    ...to,
+    altitude: to.altitude + Math.max(0, Math.min(46, 80 - to.altitude)) * left,
+    fov: to.fov + Math.min(24, 100 - to.fov) * left,
+  };
 }

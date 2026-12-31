@@ -128,7 +128,7 @@ export type GlowState = 'working' | 'shown' | 'failed';
 
 export function statusText(host: Star, sky: Sky, glow: GlowState, objectsLoaded: boolean): { status: string; simulated: string; rest: string | null; notes: string[] } {
   const { headline: simulated, rest } = shareText(simulatedShare(sky), isAway(host));
-  const complete = (status: string) => (objectsLoaded ? status : `${status} Nebulae and galaxies could not be loaded.`);
+  const complete = (status: string) => `${status} The ground is imagined.${objectsLoaded ? '' : ' Nebulae and galaxies could not be loaded.'}`;
   if (isAway(host)) {
     const drawn = !/^away\/[ls]mc-/.test(host.source);
     return {

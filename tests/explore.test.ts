@@ -71,9 +71,9 @@ describe('what the screen says', () => {
   test('never claims simulated stars', () => expect(status(real, 0).simulated).toBe('Simulated stars: 0%'));
   test('says when the edge of the map is near', () => {
     const c = makeCatalogue({ pos: [0, 749, 0] }, { pos: [0, 0, 751] });
-    expect(status(c, 0).status).toBe('Measured sky, with its glow and colours turned up.');
-    expect(status(c, 1).status).toBe('Measured sky, with its glow and colours turned up.');
-    expect(status(c, 2).status).toBe('Near the edge of the map, with its glow and colours turned up.');
+    expect(status(c, 0).status).toBe('Measured sky, with its glow and colours turned up. The ground is imagined.');
+    expect(status(c, 1).status).toBe('Measured sky, with its glow and colours turned up. The ground is imagined.');
+    expect(status(c, 2).status).toBe('Near the edge of the map, with its glow and colours turned up. The ground is imagined.');
     const warning = 'Bright stars are reliable here, but which dim stars are close by is only approximate.';
     expect(status(c, 1).notes).not.toContain(warning);
     expect(status(c, 2).notes).toContain(warning);
@@ -82,11 +82,11 @@ describe('what the screen says', () => {
     const c = makeCatalogue({ pos: [0, 0, 751] });
     const at = (host: number, glow: explore.GlowState, objects = true) =>
       explore.statusText(starAt(c, host), computeSky([c], { source: 'named', row: host }, clear), glow, objects).status;
-    expect(at(0, 'working')).toBe("Measured sky. Adding the Milky Way's glow…");
-    expect(at(0, 'failed')).toBe("Measured sky. The Milky Way's glow could not be loaded.");
-    expect(at(1, 'working')).toBe("Near the edge of the map. Adding the Milky Way's glow…");
-    expect(at(1, 'failed')).toBe("Near the edge of the map. The Milky Way's glow could not be loaded.");
-    expect(at(0, 'shown', false)).toBe('Measured sky, with its glow and colours turned up. Nebulae and galaxies could not be loaded.');
+    expect(at(0, 'working')).toBe("Measured sky. Adding the Milky Way's glow… The ground is imagined.");
+    expect(at(0, 'failed')).toBe("Measured sky. The Milky Way's glow could not be loaded. The ground is imagined.");
+    expect(at(1, 'working')).toBe("Near the edge of the map. Adding the Milky Way's glow… The ground is imagined.");
+    expect(at(1, 'failed')).toBe("Near the edge of the map. The Milky Way's glow could not be loaded. The ground is imagined.");
+    expect(at(0, 'shown', false)).toBe('Measured sky, with its glow and colours turned up. The ground is imagined. Nebulae and galaxies could not be loaded.');
   });
   test('the edge lies directly away from the Sun', () => {
     expect(edgeDirection([0, 749, 0])).toBeNull();
@@ -180,7 +180,7 @@ describe('in another galaxy', () => {
 
   test('says how much is simulated, and nothing about our map', () => {
     expect(explore.statusText(host, sky, 'shown', true)).toEqual({
-      status: 'Partly simulated sky, with its glow and colours turned up.',
+      status: 'Partly simulated sky, with its glow and colours turned up. The ground is imagined.',
       simulated: 'Simulated stars: 50%', rest: 'The other 50% are real, at estimated depths.',
       notes: [
         'The stars are placed at estimated depths, so their patterns are not the true ones.',

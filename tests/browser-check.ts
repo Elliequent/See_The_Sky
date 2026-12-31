@@ -13,8 +13,8 @@ await mkdir(OUT, { recursive: true });
 const server = await createServer({ root: join(import.meta.dirname, '..'), logLevel: 'error', server: { port: 5199, host: '127.0.0.1' } });
 let browser: Browser | undefined;
 
-async function open(prepare?: (page: Page) => Promise<unknown>, size = { width: 1280, height: 800 }, address = base) {
-  const page = await browser!.newPage({ viewport: size });
+async function open(prepare?: (page: Page) => Promise<unknown>, size = { width: 1280, height: 800 }, address = base, reducedMotion: 'reduce' | 'no-preference' = 'no-preference') {
+  const page = await browser!.newPage({ viewport: size, reducedMotion });
   page.setDefaultTimeout(10_000);
   const problems: string[] = [];
   page.on('console', (m) => m.type() === 'error' && problems.push(m.text()));
@@ -27,7 +27,7 @@ async function open(prepare?: (page: Page) => Promise<unknown>, size = { width: 
   await page.goto(address);
   return { page, problems };
 }
-const ready = (page: Page) => page.waitForSelector('body[data-ready]', { timeout: 20_000 });
+const ready = (page: Page) => page.waitForSelector('body[data-ready]:not([data-landing])', { timeout: 20_000 });
 
 /** Number of clearly lit pixels in the middle of the sky, away from the controls. */
 async function litPixels(page: Page, shot: Buffer) {
@@ -61,7 +61,7 @@ const glowing = async (page: Page) => {
   await page.waitForTimeout(900);
 };
 const snap = (page: Page, name: string) => page.screenshot({ path: join(OUT, `${name}.png`) });
-const arrived = (page: Page) => page.waitForSelector('body:not([data-travelling])');
+const arrived = (page: Page) => page.waitForSelector('body:not([data-travelling], [data-landing])', { timeout: 20_000 });
 const visit = async (page: Page, name: string) => {
   await page.getByRole('combobox').fill(name);
   await page.keyboard.press('Enter');
@@ -136,12 +136,12 @@ async function glare(page: Page) {
     const host = find('Rigil Kentaurus');
     const sky = computeSky([c], { source: 'named', row: host }, store.dust);
     const k = sky.row.indexOf(find('Toliman'));
-    const faced = faceDirection(host, false, [...sky.dir.slice(k * 3, k * 3 + 3)], { azimuth: 0, altitude: 0, fov: 70 });
+    const faced = faceDirection(frameFor(host), [...sky.dir.slice(k * 3, k * 3 + 3)], { azimuth: 0, altitude: 0, fov: 70 });
     const canvas = document.createElement('canvas');
     canvas.style.cssText = 'position:fixed;top:0;left:0;width:800px;height:600px;z-index:99';
     document.body.append(canvas);
     const r = new SkyRenderer(canvas);
-    r.setSky(sky, frameFor(host, faced.flipped));
+    r.setSky(sky, faced.frame);
     r.setView(faced.view);
     return new Promise<number>((done) => requestAnimationFrame(() => {
       const copy = new OffscreenCanvas(canvas.width, canvas.height).getContext('2d')!;
@@ -252,6 +252,102 @@ async function graphicsReset() {
   assert.equal(await litPixels(page, await snap(page, 'reset-after')), before, 'the stars and the glow should return');
 }
 
+/** Every star has a ground of its own, and you come down to it from the sky. */
+async function ground() {
+  /** A corner of the ground with no controls over it. */
+  const corner = { x: 1030, y: 640, width: 240, height: 150 };
+  const land = (page: Page) => page.screenshot({ clip: corner });
+  const lands = async () => {
+    const { page, problems } = await open(undefined, undefined, undefined, 'reduce');
+    await ready(page);
+    const at = async (name: string) => {
+      await visit(page, name);
+      assert.equal(await page.evaluate(() => 'landing' in document.body.dataset), false, 'with less motion asked for there is no landing');
+      await glowing(page);
+      return land(page);
+    };
+    const sirius = await at('Sirius');
+    await snap(page, 'ground-sirius');
+    const vega = await at('Vega');
+    await snap(page, 'ground-vega');
+    assert.ok((await different(page, sirius, vega, 12)) > 0.3, 'two stars should have different grounds');
+    assert.ok((await different(page, sirius, await at('Sirius'), 12)) < 0.01, 'a star should have the same ground every time');
+    // Rotating changes the light, but not the land: the skyline stays.
+    const skyline = () => page.evaluate(() => (window as unknown as { skyline: () => string }).skyline());
+    await page.evaluate(async () => {
+      const load = (path: string) => import(/* @vite-ignore */ path);
+      const { SkyRenderer } = await load('/src/render.ts');
+      const old = SkyRenderer.prototype.setSky;
+      SkyRenderer.prototype.setSky = function (...args: unknown[]) {
+        Object.assign(window, { skyline: () => this.ground.skyline.join() });
+        return old.apply(this, args);
+      };
+    });
+    await page.getByRole('button', { name: 'Rotate horizon' }).click();
+    const before = await skyline();
+    await page.getByRole('button', { name: 'Rotate horizon' }).click();
+    assert.equal(await skyline(), before);
+    await visit(page, 'Vega');
+    assert.notEqual(await skyline(), before);
+
+    // The ground returns after the graphics reset.
+    await glowing(page);
+    const whole = await land(page);
+    await page.evaluate(() => {
+      const gl = (document.getElementById('sky') as HTMLCanvasElement).getContext('webgl2')!;
+      Object.assign(window, { lose: gl.getExtension('WEBGL_lose_context') });
+      (window as unknown as { lose: WEBGL_lose_context }).lose.loseContext();
+    });
+    await page.getByText('The sky has stopped drawing').waitFor();
+    await page.evaluate(() => (window as unknown as { lose: WEBGL_lose_context }).lose.restoreContext());
+    await page.getByText('The sky has stopped drawing').waitFor({ state: 'hidden' });
+    await page.waitForTimeout(500);
+    assert.ok((await different(page, whole, await land(page), 12)) < 0.01, 'the ground should return');
+    assert.deepEqual(problems, []);
+  };
+  const landing = async () => {
+    const { page, problems } = await open();
+    await ready(page);
+    const sky = page.locator('#sky');
+    const settled = await land(page);
+    const set = async (name: string) => {
+      await page.getByRole('combobox').fill(name);
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('body[data-landing]');
+    };
+    await set('Sirius');
+    await snap(page, 'landing');
+    assert.ok(await page.locator('#details').isHidden());
+    // Holding the sky stops it where it is.
+    await page.mouse.move(640, 300);
+    await page.mouse.down();
+    assert.equal(await page.evaluate(() => 'landing' in document.body.dataset), false, 'touching the sky should stop the landing');
+    await page.waitForTimeout(150);
+    const stopped = await sky.screenshot();
+    await page.waitForTimeout(500);
+    assert.ok((await different(page, stopped, await sky.screenshot(), 200)) < 0.002, 'it should stay where it stopped');
+    await page.mouse.move(641, 301);
+    await page.waitForTimeout(150);
+    assert.ok((await different(page, stopped, await sky.screenshot(), 200)) < 0.02, 'dragging should carry on from there without a jump');
+    await page.mouse.up();
+    // Another place in the middle of it: only the last one's ground is left.
+    await set('Vega');
+    await set('Sun');
+    await arrived(page);
+    await glowing(page);
+    assert.ok((await different(page, settled, await land(page), 60)) < 0.02, 'home should have its own ground');
+    assert.equal(await page.evaluate(() => 'landing' in document.body.dataset), false);
+    // A note waits until you are down.
+    await page.keyboard.press('m');
+    await showGroup(page, 'nebulae');
+    await page.locator('.list [data-go="orion"]').click();
+    await arrived(page);
+    assert.ok(await page.locator('#details').isVisible());
+    assert.deepEqual(problems, []);
+  };
+  await Promise.all([lands(), landing()]);
+}
+
 async function slowLoad() {
   let release = () => {};
   const held = new Promise<void>((r) => (release = r));
@@ -306,9 +402,13 @@ async function travelling() {
   assert.ok(bytes < 17.7e6, `the glow and nebulae should add 2 MB at most (${bytes} in all)`);
   await weigh('opening the app');
   const started = Date.now();
-  await visit(page, 'Deneb');
-  assert.equal(await place(page), 'Deneb');
+  await page.getByRole('combobox').fill('Deneb');
+  await page.keyboard.press('Enter');
+  // The new sky is there from here on, and the landing begins.
+  await page.waitForSelector('body:not([data-travelling])');
   const took = Date.now() - started;
+  await arrived(page);
+  assert.equal(await place(page), 'Deneb');
   console.log(`     arriving took ${took} ms`);
   assert.ok(took < 3000, `arriving took ${took} ms`);
   await weigh('visiting Deneb');
@@ -436,12 +536,12 @@ async function glow() {
     await r.continue();
   }));
   await ready(page);
-  await page.getByText("Measured sky. Adding the Milky Way's glow…", { exact: true }).waitFor();
+  await page.getByText("Measured sky. Adding the Milky Way's glow… The ground is imagined.", { exact: true }).waitFor();
   await page.waitForTimeout(300);
   const before = await averageColour(page, await snap(page, 'glow-before'));
   release();
   await glowing(page);
-  await page.getByText('Measured sky, with its glow and colours turned up.', { exact: true }).waitFor();
+  await page.getByText('Measured sky, with its glow and colours turned up. The ground is imagined.', { exact: true }).waitFor();
   const after = await averageColour(page, await snap(page, 'glow-after'));
   const sum = (c: number[]) => c.reduce((a, b) => a + b);
   assert.ok(sum(after) > 1.5 * sum(before), `the sky should be clearly brighter (${before} to ${after})`);
@@ -475,7 +575,7 @@ async function glowOrder() {
 async function glowMissing() {
   const { page } = await open((p) => p.route('**/glow.bin', (r) => r.abort()));
   await ready(page);
-  await page.getByText("Measured sky. The Milky Way's glow could not be loaded.", { exact: true }).waitFor();
+  await page.getByText("Measured sky. The Milky Way's glow could not be loaded. The ground is imagined.", { exact: true }).waitFor();
   assert.ok((await litPixels(page, await snap(page, 'glow-missing'))) > 50, 'the stars should still be there');
   await page.unroute('**/glow.bin');
   await visit(page, 'Sirius');
@@ -510,10 +610,11 @@ async function nebulaDetails() {
   // How far to turn, worked out by the app's own calculations.
   const turn = await page.evaluate(async () => {
     const load = (path: string) => import(/* @vite-ignore */ path);
-    const { faceDirection, normalise } = await load('/src/observer.ts');
+    const { faceDirection, frameFor, normalise } = await load('/src/observer.ts');
     const { patches } = await (await fetch('/data/objects.json')).json();
     const { pos } = patches.find((p: { name: string }) => p.name === 'Andromeda Galaxy');
-    return faceDirection(0, false, normalise(pos), { azimuth: 0, altitude: 21, fov: 70 });
+    const { frame, view } = faceDirection(frameFor(0), normalise(pos), { azimuth: 0, altitude: 21, fov: 70 });
+    return { view, flipped: frame.up[0] !== frameFor(0).up[0] };
   });
   if (turn.flipped) await page.getByRole('button', { name: 'Rotate horizon' }).click();
   await page.locator('#sky').focus();
@@ -553,7 +654,7 @@ const showGroup = (page: Page, group: string) => page.locator(`[data-group="${gr
 /** Every landmark can be reached, and says what it is without covering anything. */
 async function landmarks() {
   const tour = async (size: { width: number; height: number }, half: number) => {
-    const { page, problems } = await open(undefined, size);
+    const { page, problems } = await open(undefined, size, base, 'reduce');
     await ready(page);
     const all = (await spots(page)).filter((_, i) => i % 2 === half);
     for (const l of all) {
@@ -594,7 +695,7 @@ async function clickUntil(page: Page, box: { x: number; y: number; step: number 
 /** Every place in another galaxy says what is real there and what isn't. */
 async function otherGalaxy() {
   const tour = async (size: { width: number; height: number }, half: number) => {
-    const { page, problems } = await open(undefined, size);
+    const { page, problems } = await open(undefined, size, base, 'reduce');
     await ready(page);
     for (const p of (await farPlaces(page)).filter((_, i) => i % 2 === half)) {
       const where = `${p.id} at ${size.width}`;
@@ -605,7 +706,7 @@ async function otherGalaxy() {
       assert.ok(percent <= 50, where);
       assert.equal(await page.locator('#simulated').textContent(), `Simulated stars: ${percent}%`, where);
       assert.equal(await page.locator('#rest').textContent(), `The other ${100 - percent}% are real, at estimated depths.`, where);
-      assert.equal(await page.locator('#status').textContent(), 'Partly simulated sky, with its glow and colours turned up.', where);
+      assert.equal(await page.locator('#status').textContent(), 'Partly simulated sky, with its glow and colours turned up. The ground is imagined.', where);
       assert.equal(await page.locator('#d-name').textContent(), p.name, where);
       assert.equal(await page.locator('#d-note').textContent(), `${p.note} The stars are placed at estimated depths, so their patterns are not the true ones.`, where);
       assert.ok(await page.locator('#edge').isHidden(), `the edge of our map is not here: ${where}`);
@@ -692,8 +793,8 @@ async function awayAndBack() {
 }
 
 /** The share of pixels that clearly differ between two pictures. */
-async function different(page: Page, a: Buffer, b: Buffer): Promise<number> {
-  return page.evaluate(async (both) => {
+async function different(page: Page, a: Buffer, b: Buffer, by = 60): Promise<number> {
+  return page.evaluate(async ({ both, by }) => {
     const [x, y] = await Promise.all(both.map(async (data) => {
       const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
       const g = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
@@ -701,9 +802,9 @@ async function different(page: Page, a: Buffer, b: Buffer): Promise<number> {
       return g.getImageData(0, 0, image.width, image.height).data;
     }));
     let n = 0;
-    for (let i = 0; i < x.length; i += 4) if (Math.abs(x[i] - y[i]) + Math.abs(x[i + 1] - y[i + 1]) + Math.abs(x[i + 2] - y[i + 2]) > 60) n++;
+    for (let i = 0; i < x.length; i += 4) if (Math.abs(x[i] - y[i]) + Math.abs(x[i + 1] - y[i + 1]) + Math.abs(x[i + 2] - y[i + 2]) > by) n++;
     return n / (x.length / 4);
-  }, [a, b].map((s) => s.toString('base64')));
+  }, { both: [a, b].map((s) => s.toString('base64')), by });
 }
 
 /** A place that can't be loaded whole leaves you where you were. */
@@ -752,7 +853,7 @@ async function awayMenu() {
 /** The star map: nothing overlaps, and the keyboard is enough. */
 async function places() {
   const layout = async (size: { width: number; height: number }) => {
-    const { page, problems } = await open(undefined, size);
+    const { page, problems } = await open(undefined, size, base, 'reduce');
     await ready(page);
     const all = await spots(page);
     // Somewhere that is not on the list, so that it needs a pin of its own.
@@ -952,7 +1053,7 @@ try {
   hostedSite = await preview({ ...site, base: '/See_The_Sky/', preview: { port: 5198, host: '127.0.0.1' } });
   hostedBase = hostedSite.resolvedUrls!.local[0];
   browser = await chromium.launch({ channel: 'msedge', args: ['--enable-unsafe-swiftshader'] });
-  const checks = { mainFlow, starlight, phone, smallScreens, graphicsReset, slowLoad, strayClicks, travelling, edge, changedMind, brokenTrip, glow, glowOrder, glowMissing, insideNebula, nebulaDetails, landmarks, places, otherGalaxy, awayAndBack, awayBroken, awayMenu, slowComputer, hosted, missingData, noGraphics };
+  const checks = { mainFlow, starlight, phone, smallScreens, graphicsReset, ground, slowLoad, strayClicks, travelling, edge, changedMind, brokenTrip, glow, glowOrder, glowMissing, insideNebula, nebulaDetails, landmarks, places, otherGalaxy, awayAndBack, awayBroken, awayMenu, slowComputer, hosted, missingData, noGraphics };
   // Names after the command run only those checks.
   const only = process.argv.slice(2);
   const chosen = Object.entries(checks).filter(([name]) => !only.length || only.includes(name));
