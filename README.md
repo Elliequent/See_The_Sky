@@ -1,5 +1,7 @@
 # See the Sky
 
+**Open it: <https://elliequent.github.io/See_The_Sky/>**
+
 Sit under the night sky of a planet around another star. In our own galaxy, every star you see is a real, catalogued one, except beside the black hole at its centre. You can also stand in four other galaxies. Where any of the sky is simulated, the app says how much.
 
 ## Run it
@@ -11,6 +13,8 @@ npm install
 npm run data
 npm run dev
 ```
+
+That builds everything from the original archives. To skip it, download `see-the-sky-data.tar.gz` from the [data-1 release](https://github.com/Elliequent/See_The_Sky/releases/tag/data-1) and unpack it into `public/` with `tar -xzf see-the-sky-data.tar.gz -C public`.
 
 `npm run data` downloads the star catalogues, dust map and Hubble star lists (about 7 GB) and prepares them. The prepared files take another 450 MB. You only need it once. Allow most of a day: the archives are shared, so it asks for a little at a time. If it stops, run it again and it carries on where it left off. Then open the address that `npm run dev` prints.
 
@@ -76,6 +80,14 @@ npm run cards    # retakes the small pictures in the Places list, using Microsof
 To rebuild one part of the data from files you already have: `npm run data:glow` for the Milky Way's glow, `npm run data:objects` for nebulae, galaxies and places, `npm run data:galaxies` for the skies of other galaxies.
 
 The design and plans are in `docs/superpowers/`.
+
+## Publish
+
+Every push to `main` tests, builds and publishes the site to GitHub Pages (`.github/workflows/publish.yml`). The star data comes from a release. If you rebuild the data, run `npm run data:pack`, attach `release/see-the-sky-data.tar.gz` to a new release, change `data-1` in the workflow and in this file to its tag, and commit `data.sha256` with it.
+
+## Licence
+
+The code is under the [MIT licence](LICENSE). The star data is not: it keeps the licences listed below. The font and three.js licences are in [public/licences.txt](public/licences.txt).
 
 ## Data credits
 
